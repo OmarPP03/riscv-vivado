@@ -33,6 +33,7 @@ architecture behavioural of cpu is
 	signal pc      : std_logic_vector(31 downto 0) := (others => '0');  -- PC register, current PC 
 	signal next_pc : std_logic_vector(31 downto 0);						-- PC + 4
 	signal pc_out  : std_logic_vector(31 downto 0);						-- PC + 4 or jump target, calculated by jump detection unit
+	signal imem_en : std_logic;											-- Pipeline store register enable 
 	signal instr   : std_logic_vector(31 downto 0);                     -- Instruction memory output
 	
 	
@@ -93,8 +94,9 @@ architecture behavioural of cpu is
 	
 	-- MEM/WRITE STATE wires
 	
-	-- d_mem output and rd_value to write in reg_file
+	-- d_mem output and rd_value to write in reg_file, plus pipeline store enable
 	signal mem_out  : std_logic_vector(31 downto 0);
+	signal dmem_en  : std_logic;
 	signal rd_value : std_logic_vector(31 downto 0);
 	
 	
@@ -114,7 +116,8 @@ begin
 		port map (
 			addr  => pc(11 downto 2),
 			instr => instr,
-			clk   => clk
+			clk   => clk,
+			p_en  => imem_en
 		);
 		
 	rg_file : entity work.register_file(behavioural)
@@ -173,6 +176,7 @@ begin
 	dme : entity work.data_memory(behavioural)
 		port map(
 			clk      => clk,
+			p_en     => dmem_en,
 			addr     => alu_preresult(13 downto 0),
 			din      => rs2_q,
 			w_enable => mem_w_enable,
@@ -210,10 +214,16 @@ begin
 	
 	-- Next PC
 	next_pc <= std_logic_vector(unsigned(pc) + 4);
+
+	-- Keep instruction memory stable during DECODE, EXECUTE and MEM/WRITE
+	imem_en <= '1' when state = S_FETCH else '0';
 	
 	-- ALU mux
 	with op1_sel_q select alu_a <= (others => '0') when OP1_ZERO, pc when OP1_PC, rs1_q when OP1_RS1;
 	alu_b <= rs2_q when op2_sel_q = '0' else imm_q;
+
+	-- Data memory active only for loads and stores during EXECUTE
+	dmem_en <= '1' when state = S_EXECUTE and (mem_read = '1' or mem_write = '1') else '0';
 	
 	-- rd_value
 	with mem_to_reg select rd_value <= alu_res_q when WB_ALU, mem_out when WB_MEM, next_pc when WB_PC;

@@ -8,7 +8,7 @@ entity register_file is
 		data_wr                : in std_logic_vector(31 downto 0);  -- Data to write in rd
 		rd_addr                : in std_logic_vector(4 downto 0);   -- Register to write 
 		rs1_addr, rs2_addr     : in std_logic_vector(4 downto 0);   -- Registers to output on data1/data2 respectively
-		clk, w_enable          : in std_logic; 					    -- No reset, vivado uses LUTRAM for registers. w_enable is asynchrounous
+		clk, w_enable          : in std_logic; 					    -- No reset, vivado uses LUTRAM for registers. w_enable is synchronous
 		data1, data2           : out std_logic_vector(31 downto 0)  -- The contents of the registers selected by rs1/rs2_addr
 	);
 
@@ -29,7 +29,15 @@ architecture behavioural of register_file is
 				end if;
 			end if;
 		end process;
+
 		-- Reading is combinational, no need to wait for clock
-		data1 <= (others => '0') when rs1_addr = "00000" else regs(to_integer(unsigned(rs1_addr)));
-		data2 <= (others => '0') when rs2_addr = "00000" else regs(to_integer(unsigned(rs2_addr)));
+
+		data1 <= (others => '0') when rs1_addr = "00000" else              -- rs1 is r0 = 0
+				data_wr when w_enable = '1' and rd_addr = rs1_addr else    -- an instruction in DECODE is reading the store of an instruction in WB = return new value
+				regs(to_integer(unsigned(rs1_addr)));					   -- default
+
+
+		data2 <= (others => '0') when rs2_addr = "00000" else 
+				data_wr when w_enable = '1' and rd_addr = rs2_addr else
+				regs(to_integer(unsigned(rs2_addr)));
 end architecture;

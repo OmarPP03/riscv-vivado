@@ -11,6 +11,8 @@ entity data_memory is
         din      : in std_logic_vector(31 downto 0); -- rs2 value
         w_enable : in std_logic;                     -- from state machine
         funct3   : in std_logic_vector(2 downto 0);
+         -- Pipepline enable
+        p_en     : in std_logic;
         
         dout : out std_logic_vector(31 downto 0)
 
@@ -28,6 +30,8 @@ architecture behavioural of data_memory is
     signal offset_q : std_logic_vector(1 downto 0) := "00";
     signal word     : std_logic_vector(31 downto 0) := (others => '0');
 
+    signal funct3_q : std_logic_vector(2 downto 0) := (others => '0');
+ 
     begin 
 
         idx <= to_integer(unsigned(addr(13 downto 2)));
@@ -39,32 +43,35 @@ architecture behavioural of data_memory is
         -- store
         process(clk) begin
             if rising_edge(clk) then
-                if w_enable = '1' then
+                if p_en = '1' then
+                    if w_enable = '1' then
 
-                    -- sw (32 bit) => funct3 = 010
-                    -- sh (16 bit) => funct3 = 001 => offset: 00 => stored in word from 0 to 15, 10 => stored in word from 16 to 31
-                    -- sb (8 bit)  => funct3 = 000 => offset: 00 => byte 0, 01 => byte 1 in word, 10 => byte 2 in word, 11 => byte 3 in word 
+                        -- sw (32 bit) => funct3 = 010
+                        -- sh (16 bit) => funct3 = 001 => offset: 00 => stored in word from 0 to 15, 10 => stored in word from 16 to 31
+                        -- sb (8 bit)  => funct3 = 000 => offset: 00 => byte 0, 01 => byte 1 in word, 10 => byte 2 in word, 11 => byte 3 in word 
 
-                    case funct3 is
-                        when "000" =>
-                        case offset is
-                            when "00" => words(idx)(7 downto 0)   <= din(7 downto 0);
-                            when "01" => words(idx)(15 downto 8)  <= din(7 downto 0);
-                            when "10" => words(idx)(23 downto 16) <= din(7 downto 0);
-                            when others => words(idx)(31 downto 24) <= din(7 downto 0);
-                        end case; 
-                        when "001" => 
-                        if offset(1) = '0' then
-                            words(idx)(15 downto 0)  <= din(15 downto 0);
-                        else 
-                            words(idx)(31 downto 16)  <= din(15 downto 0);
-                        end if;
-                        when "010" => words(idx) <= din;
-                        when others => null;
-                    end case;
+                        case funct3 is
+                            when "000" =>
+                            case offset is
+                                when "00" => words(idx)(7 downto 0)   <= din(7 downto 0);
+                                when "01" => words(idx)(15 downto 8)  <= din(7 downto 0);
+                                when "10" => words(idx)(23 downto 16) <= din(7 downto 0);
+                                when others => words(idx)(31 downto 24) <= din(7 downto 0);
+                            end case; 
+                            when "001" => 
+                            if offset(1) = '0' then
+                                words(idx)(15 downto 0)  <= din(15 downto 0);
+                            else 
+                                words(idx)(31 downto 16)  <= din(15 downto 0);
+                            end if;
+                            when "010" => words(idx) <= din;
+                            when others => null;
+                        end case;
+                    end if;
+                    word <= words(idx);  -- synch read
+                    offset_q <= offset;  -- remember which byte of the word was requested
+                    funct3_q <= funct3;  -- BRAM reads in MEM/WRITE while extraction happens one cycle later, when funct3 input is of the next instruction 
                 end if;
-                word <= words(idx);  -- synch read
-                offset_q <= offset;  -- remember which byte of the word was requested
             end if;
         end process;
 
@@ -94,7 +101,7 @@ architecture behavioural of data_memory is
                 half := word(31 downto 16);
             end if;
 
-            case funct3 is
+            case funct3_q is
                 when "000"  => dout <= (31 downto 8  => byte(7)) & byte;
                 when "001"  => dout <= (31 downto 16 => half(15)) & half;
                 when "100"  => dout <= (31 downto 8 => '0') & byte;

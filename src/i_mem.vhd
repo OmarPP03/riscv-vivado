@@ -10,8 +10,11 @@ entity instruction_memory is
     generic (MEM_FILE : string := "program.mem");
     port(
         addr  : in std_logic_vector(9 downto 0);
-        instr : out std_logic_vector(31 downto 0);
-        clk   : in std_logic
+        clk   : in std_logic;
+        -- Pipeline enable
+        p_en  : in std_logic;
+        
+        instr : out std_logic_vector(31 downto 0)
     );
 
 end entity instruction_memory;
@@ -20,7 +23,7 @@ architecture behavioural of instruction_memory is
 
     type i_array is array(0 to 1023) of std_logic_vector(31 downto 0);
 
-     impure function load_mem(file_name : string) return i_array is
+    impure function load_mem(file_name : string) return i_array is
         file f       : text open read_mode is file_name;
         variable l   : line;
         variable m   : i_array := (others => x"00000013");   -- nop (addi x0, x0, 0)
@@ -44,7 +47,9 @@ architecture behavioural of instruction_memory is
 
         process(clk) begin
             if rising_edge(clk) then
-                instr <= mem(to_integer(unsigned(addr)));
+                if p_en = '1' then
+                    instr <= mem(to_integer(unsigned(addr)));
+                end if;
             end if;
         end process;
 

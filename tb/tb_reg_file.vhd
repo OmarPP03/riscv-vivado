@@ -61,6 +61,16 @@ begin
 		rs1_addr <= "00101";
 		wait for 1 ns;
 		assert data1 = std_logic_vector(to_unsigned(105, 32)) report "write with w_enable=0. r5 is " & to_hstring(data1) severity error;
+
+		wait until falling_edge(clk);
+		w_enable <= '1';
+		rd_addr <= "00111";
+		data_wr <= x"CAFEBABE";
+		rs1_addr <= "00111";
+		rs2_addr <= "00111";
+		wait for 1 ns;
+		assert data1 = x"CAFEBABE" report "data1 didnt update with new concurrent rd value, got " & to_hstring(data1) severity error;
+		assert data2 = x"CAFEBABE" report "data2 didnt update with new concurrent rd value, got " & to_hstring(data2) severity error;
 	
         report "tb_reg_file: tests finished.";
         done <= true;

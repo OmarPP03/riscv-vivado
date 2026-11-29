@@ -10,7 +10,9 @@ architecture behavioural of tb_data_memory is
     signal clk      : std_logic := '0';
     signal addr     : std_logic_vector(13 downto 0) := (others => '0');
     signal din      : std_logic_vector(31 downto 0) := (others => '0');
+    signal w_enable : std_logic := '0';
     signal funct3   : std_logic_vector(2 downto 0) := "010";
+    signal p_en     : std_logic := '0';
     signal dout     : std_logic_vector(31 downto 0);
     signal done     : boolean := false;
 
@@ -18,13 +20,15 @@ begin
 
     uut : entity work.data_memory(behavioural)
         port map (clk => clk, addr => addr, din => din, w_enable => w_enable,
-                  funct3 => funct3, dout => dout);
+                  funct3 => funct3, dout => dout, p_en => p_en);
 
     clk <= not clk after 5 ns when not done;
 
     process
     begin
 
+        wait until falling_edge(clk);
+        p_en <= '1';
         ------------------------------------------------------------------
         -- 1) Write words 0..1023: words[0] = 100 (x64), words[4] = 101 (x65), ...
         ------------------------------------------------------------------
@@ -196,6 +200,37 @@ begin
         wait until rising_edge(clk);
         wait for 1 ns;
         assert dout = x"0000007F" report "lb 0 positive: got " & to_hstring(dout) severity error;
+
+        ------------------------------------------------------------------
+        -- 12) funct3 is registered: changing it after the read must not
+        --     change dout (the extraction uses funct3_q)
+        ------------------------------------------------------------------
+        funct3 <= "100";                                   -- lbu
+        addr   <= std_logic_vector(to_unsigned(0, 14));
+        wait until rising_edge(clk);                       -- read + funct3_q <= "100"
+        wait for 1 ns;
+        assert dout = x"0000007F" report "lbu before funct3 change: got " & to_hstring(dout) severity error;
+        funct3 <= "010";                                   -- change WITHOUT a new edge
+        wait for 1 ns;
+        assert dout = x"0000007F"
+            report "funct3 not registered: dout changed to " & to_hstring(dout) severity error;
+
+        ------------------------------------------------------------------
+        -- 13) p_en = '0': no write (and no read)
+        ------------------------------------------------------------------
+        wait until falling_edge(clk);
+        p_en     <= '0';
+        w_enable <= '1';
+        funct3   <= "010";
+        addr     <= std_logic_vector(to_unsigned(0, 14));
+        din      <= x"DEADBEEF";                           -- must NOT be written
+        wait until falling_edge(clk);
+        w_enable <= '0';
+        p_en     <= '1';
+        wait until rising_edge(clk);                       -- normal read
+        wait for 1 ns;
+        assert dout = x"2233117F"
+            report "write with p_en=0: word at 0 is " & to_hstring(dout) severity error;
 
         report "tb_d_mem: tests finished.";
         done <= true;
