@@ -39,5 +39,82 @@ package rv_pkg is
 		S_EXECUTE, -- Execute instruction stage
 		S_MEMW     -- Memory/write stage
 	);
+
+    -- Pipeline registers
+
+    type if_to_id is record
+
+        valid : std_logic;
+        
+        -- PC of fetched instruction 
+        pc     : std_logic_vector(31 downto 0);
+
+    end record;
+
+    type id_to_ex is record
+
+        valid     : std_logic;
+        pc        : std_logic_vector(31 downto 0);
+        
+        -- Latched from reg_file and imm_gen
+        rs1_value, rs2_value, imm_value : std_logic_vector(31 downto 0);
+
+        -- Forwarding
+        rs1, rs2, rd : std_logic_vector(4 downto 0);
+        
+        -- Latched from control unit
+        op1_sel   : op1_selector;
+        op2_sel   : std_logic;
+        op_alu    : alu_op;
+        funct3    : std_logic_vector(2 downto 0);
+
+        -- Non-latched from control unit. imm_sel already present in imm_value
+        reg_write, mem_read, mem_write : std_logic;
+        mem_to_reg                     : wb_sel;
+        branch, jal, jalr	           : std_logic;
+
+        -- Debug for testbench (instruction is jal x0, 0)
+        halt : std_logic;
+
+    end record;
+
+    type ex_to_mem is record
+
+        valid     : std_logic;
+        pc_plus_4 : std_logic_vector(31 downto 0);
+
+        -- Carried until WB
+        rd : std_logic_vector(4 downto 0);
+
+        -- ALU latched output
+        alu_res     : std_logic_vector(31 downto 0);
+
+        -- For d_mem
+        funct3                         : std_logic_vector(2 downto 0);
+        mem_to_reg                     : wb_sel;
+        reg_write, mem_read, mem_write : std_logic;
+
+        -- Store data
+        rs2_value : std_logic_vector(31 downto 0);
+
+        halt : std_logic;
+
+    end record;
+
+    type mem_to_wb is record
+
+        valid     : std_logic;
+
+        -- pc_plus_4 written in rd by jal/jalr during WB
+        pc_plus_4 : std_logic_vector(31 downto 0);
+        rd        : std_logic_vector(4 downto 0);
+
+        alu_res    : std_logic_vector(31 downto 0);
+        reg_write  : std_logic;
+        mem_to_reg : wb_sel;
+
+        halt : std_logic;
+        
+    end record;
 	
 end package rv_pkg;
