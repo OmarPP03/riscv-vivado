@@ -1,0 +1,295 @@
+library ieee;
+use ieee.std_logic_1164.all;    
+use ieee.numeric_std.all; 
+use work.rv_pkg.all;
+
+entity cpu_pipeline is
+	
+	generic (MEM_FILE : string := "program.mem");
+	
+	port(
+	
+		clk   : in std_logic;
+		reset : in std_logic;
+		
+		dbg_pc    : out std_logic_vector(31 downto 0);
+		dbg_instr : out std_logic_vector(31 downto 0);
+		
+        -- State machine not needed anymore
+        dbg_finish : out std_logic;  -- finished instruction => mem_to_wb.valid = 1
+        dbg_halt   : out std_logic;  -- instruction is jal x0, 0
+
+		dbg_rd_we    : out std_logic;
+		dbg_rd_addr  : out std_logic_vector(4 downto 0);
+		dbg_rd_value : out std_logic_vector(31 downto 0)
+	
+	);
+
+end entity cpu_pipeline;
+
+architecture behavioural of cpu_pipeline is
+
+    -- Pipeline registers (initialized to zero with reset)
+    signal if_id  : if_to_id;
+    signal id_ex  : id_to_ex;
+    signal ex_mem : ex_to_mem;
+    signal mem_wb : mem_to_wb;
+
+    -- Latched outputs are replaced by pipeline register fields
+    -- State machine enables now come from pip registers
+
+    -- PIPELINE STATE wires
+
+    signal pc_plus_4   : std_logic_vector(31 downto 0);  -- IF : PC + 4 
+    signal pc_next     : std_logic_vector(31 downto 0);  -- IF : branched PC
+    signal halt_is     : std_logic;                      -- ID : instruction is jal x0, x0
+    signal branch_true : std_logic;                      -- EX : branch needs to be taken 
+    signal target      : std_logic_vector(31 downto 0);  -- EX : branch target
+    signal dmem_en     : std_logic;                      -- MEM: data memory enable
+    signal rg_file_en  : std_logic;                      -- WB : reg_file enable
+
+	-- FETCH STATE wires
+	-- Keep PC lenght 32 bits to avoid zero extension when its used as ALU operand (auipc, jal)
+	
+	signal pc      : std_logic_vector(31 downto 0) := (others => '0');  -- PC register, current PC 
+	signal imem_en : std_logic;											-- Pipeline store register enable 
+	signal instr   : std_logic_vector(31 downto 0);                     -- Instruction memory output
+	
+	
+	-- DECODE STATE wires
+	
+	-- RV32I instruction fields
+	signal funct3 : std_logic_vector(2 downto 0);
+	signal funct7 : std_logic_vector(6 downto 0);
+	signal opcode : std_logic_vector(6 downto 0);
+	signal rs1    : std_logic_vector(4 downto 0);
+	signal rs2    : std_logic_vector(4 downto 0);
+	signal rd     : std_logic_vector(4 downto 0);
+	
+	-- Control unit outputs
+	signal reg_write  : std_logic;  
+	signal op1_sel    : op1_selector;
+	signal op2_sel    : std_logic;  
+	signal mem_read   : std_logic;  
+	signal mem_write  : std_logic;  
+	signal mem_to_reg : wb_sel;
+	signal op_alu     : alu_op;
+	signal imm_sel    : imm_selector;
+	signal branch	  : std_logic;
+	signal jal		  : std_logic;
+	signal jalr	      : std_logic;
+
+	-- imm_gen and reg_file outputs
+	signal immediate : std_logic_vector(31 downto 0);
+	signal rs1_value : std_logic_vector(31 downto 0);
+	signal rs2_value : std_logic_vector(31 downto 0);
+	
+	
+	-- EXECUTE STATE wires
+	
+	-- Output of mux for operand selection before ALU
+	signal alu_a : std_logic_vector(31 downto 0);
+	signal alu_b : std_logic_vector(31 downto 0);
+	
+	-- ALU outputs and comparator output for branch condition
+	signal alu_result : std_logic_vector(31 downto 0);
+	signal branch_cond   : std_logic;
+	
+
+	-- MEM/WRITE STATE wires
+	
+	-- d_mem output and rd_value to write in reg_file, plus pipeline store enable
+	signal mem_out  : std_logic_vector(31 downto 0);
+	signal rd_value : std_logic_vector(31 downto 0);
+    signal dmem_we  : std_logic;
+	
+begin 
+
+
+
+	-- Initiate instances of every component
+	
+	ime : entity work.instruction_memory(behavioural) generic map (MEM_FILE => MEM_FILE)
+		port map (
+			addr  => pc(11 downto 2),
+			instr => instr,
+			clk   => clk,
+			p_en  => imem_en 
+		);
+		
+	rg_file : entity work.register_file(behavioural)
+		port map(
+			data_wr  => rd_value,               
+			rd_addr  => mem_wb.rd,    -- from WB
+			rs1_addr => rs1,          -- from ID
+			rs2_addr => rs2,  
+			clk 	 => clk, 
+			w_enable => rg_file_en,         
+			data1    => rs1_value, 
+			data2	 => rs2_value	
+		);
+		
+	ctr_unit : entity work.control_unit(behavioural)
+		port map(
+			op_code    => opcode,
+			funct3     => funct3,
+			funct7     => funct7,
+			reg_write  => reg_write,
+			op1_sel    => op1_sel,
+			op2_sel    => op2_sel,
+			mem_read   => mem_read,
+			mem_write  => mem_write,
+			mem_to_reg => mem_to_reg,
+			op_alu     => op_alu,
+			imm_sel    => imm_sel,
+			branch	   => branch,
+			jal		   => jal,
+			jalr	   => jalr
+		);
+		
+	im_gen : entity work.immediate_generator(behavioural)
+		port map(
+			instr     => instr,
+			immediate => immediate,
+			imm_sel   => imm_sel
+		);
+		
+	comprtr : entity work.comparator(behavioural)
+		port map(
+			rs1         => id_ex.rs1_value,
+			rs2         => id_ex.rs2_value,
+			funct3      => id_ex.funct3,
+			branch_cond => branch_cond
+		);
+		
+	alu_comp : entity work.alu(behavioural)
+		port map(
+			a  	   => alu_a,
+			b      => alu_b,
+			op_alu => id_ex.op_alu,
+			res    => alu_result
+		);
+		
+	dme : entity work.data_memory(behavioural)
+		port map(
+			clk      => clk,
+			p_en     => dmem_en,
+			addr     => ex_mem.alu_res(13 downto 0),
+			din      => ex_mem.rs2_value,
+			w_enable => dmem_we,
+			funct3   => ex_mem.funct3,
+			dout     => mem_out
+		);
+		
+	
+		
+	-- Connect wires to port
+	dbg_pc       <= pc;
+	dbg_instr    <= instr;
+	dbg_rd_we    <= rg_file_en;
+	dbg_rd_addr  <= mem_wb.rd;
+	dbg_rd_value <= rd_value; 
+    dbg_finish   <= mem_wb.valid;
+    dbg_halt     <= mem_wb.valid and mem_wb.halt;   
+	
+	-- Instruction fields
+	opcode <= instr(6 downto 0);
+	rd     <= instr(11 downto 7);
+	funct3 <= instr(14 downto 12);
+	rs1    <= instr(19 downto 15);
+	rs2    <= instr(24 downto 20);
+	funct7 <= instr(31 downto 25);
+
+
+    -- IF
+    pc_plus_4 <= std_logic_vector(unsigned(pc) + 4);
+    pc_next   <= target when branch_true = '1' else pc_plus_4;
+    imem_en   <= '1'; --keep one for now 
+
+    -- ID 
+    halt_is <= '1' when instr = x"0000006F" else '0';
+
+    -- EX
+    with id_ex.op1_sel select alu_a <= (others => '0') when OP1_ZERO,
+                                       id_ex.pc when OP1_PC,
+                                       id_ex.rs1_value when OP1_RS1;
+    alu_b        <= id_ex.rs2_value when id_ex.op2_sel = '0' else id_ex.imm_value;
+    branch_true  <= id_ex.valid and (id_ex.jal or id_ex.jalr or (id_ex.branch and branch_cond));
+    target       <= alu_result(31 downto 1) & '0' when id_ex.jalr = '1' else alu_result; -- jalr lsb is always 0
+    -- (Enable read or/and write for data memory)
+    dmem_en <= ex_mem.valid and (ex_mem.mem_read or ex_mem.mem_write);
+    dmem_we <= ex_mem.valid and ex_mem.mem_write;
+
+    -- WB
+    rg_file_en <= mem_wb.valid and mem_wb.reg_write;
+    with mem_wb.mem_to_reg select rd_value <= mem_wb.alu_res when WB_ALU,
+                                              mem_wb.pc_plus_4 when WB_PC,
+                                              mem_out when WB_MEM;
+    
+
+    process(clk) begin
+        if rising_edge(clk) then
+            if reset = '1' then
+                pc <= (others => '0');
+                if_id.valid  <= '0';
+                id_ex.valid  <= '0';
+                ex_mem.valid <= '0';
+                mem_wb.valid <= '0';
+            else    
+                
+                pc <= pc_next;
+
+                -- IF to ID
+                if_id.valid <= '1';
+                if_id.pc    <= pc;
+
+                -- ID to EX
+                id_ex.valid <= if_id.valid;
+                id_ex.pc    <= if_id.pc;
+                id_ex.rs1_value <= rs1_value;
+                id_ex.rs2_value <= rs2_value;
+                id_ex.imm_value <= immediate;
+                id_ex.rs1 <= rs1;
+                id_ex.rs2 <= rs2;
+                id_ex.rd <= rd;
+                id_ex.op1_sel <= op1_sel;
+                id_ex.op2_sel <= op2_sel;
+                id_ex.op_alu <= op_alu;
+                id_ex.funct3 <= funct3;
+                id_ex.reg_write <= reg_write;
+                id_ex.mem_read <= mem_read;
+                id_ex.mem_write <= mem_write;
+                id_ex.mem_to_reg <= mem_to_reg;
+                id_ex.branch <= branch;
+                id_ex.jal <= jal;
+                id_ex.jalr <= jalr;
+                id_ex.halt <= halt_is;
+
+                -- EX to MEM
+                ex_mem.valid <= id_ex.valid;
+                ex_mem.pc_plus_4 <= std_logic_vector(unsigned(id_ex.pc) + 4);
+                ex_mem.rd <= id_ex.rd;
+                ex_mem.alu_res <= alu_result;
+                ex_mem.funct3 <= id_ex.funct3;
+                ex_mem.reg_write <= id_ex.reg_write;
+                ex_mem.mem_read <= id_ex.mem_read;
+                ex_mem.mem_write <= id_ex.mem_write;
+                ex_mem.mem_to_reg <= id_ex.mem_to_reg;
+                ex_mem.rs2_value <= id_ex.rs2_value;
+                ex_mem.halt <= id_ex.halt;
+
+                -- MEM to WB
+                mem_wb.valid <= ex_mem.valid;
+                mem_wb.pc_plus_4 <= ex_mem.pc_plus_4;
+                mem_wb.rd <= ex_mem.rd;
+                mem_wb.alu_res <= ex_mem.alu_res;
+                mem_wb.reg_write <= ex_mem.reg_write;
+                mem_wb.mem_to_reg <= ex_mem.mem_to_reg;
+                mem_wb.halt <= ex_mem.halt;
+            end if;
+        end if;
+    end process;
+
+
+
+end architecture;
