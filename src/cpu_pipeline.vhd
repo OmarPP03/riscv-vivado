@@ -41,7 +41,6 @@ architecture behavioural of cpu_pipeline is
     -- PIPELINE STATE wires
 
     signal pc_plus_4   : std_logic_vector(31 downto 0);  -- IF : PC + 4 
-    signal pc_next     : std_logic_vector(31 downto 0);  -- IF : branched PC
     signal halt_is     : std_logic;                      -- ID : instruction is jal x0, x0
     signal branch_true : std_logic;                      -- EX : branch needs to be taken 
     signal target      : std_logic_vector(31 downto 0);  -- EX : branch target
@@ -212,18 +211,17 @@ begin
 
     -- IF
     pc_plus_4 <= std_logic_vector(unsigned(pc) + 4);
-    pc_next   <= target when branch_true = '1' else pc_plus_4;
-    imem_en   <= not stall; --keep one for now 
 
     -- ID 
     halt_is <= '1' when instr = x"0000006F" else '0';
 
-    -- Stalling in case we load a register and the next instruction uses it as an R-type operand 
+    -- Stalling in case we load a register and the next instruction uses it as a source operand
     -- Extended to two cycles to avoid using loaded data during EX in the same cycle it comes out of WB 
-    stall <= '1' when ((id_ex.valid = '1'  and id_ex.mem_read = '1'  and id_ex.rd  /= "00000" and (id_ex.rd  = rs1 or id_ex.rd  = rs2))
+    stall <= '1' when if_id.valid = '1' 
+                 and((id_ex.valid = '1'  and id_ex.mem_read = '1'  and id_ex.rd  /= "00000" and (id_ex.rd  = rs1 or id_ex.rd  = rs2))
                  or  (ex_mem.valid = '1' and ex_mem.mem_read = '1' and ex_mem.rd /= "00000" and (ex_mem.rd = rs1 or ex_mem.rd = rs2)))
-                 and branch_true = '0'
                  else '0';
+    imem_en   <= not stall;
 
     -- EX
 
@@ -273,14 +271,16 @@ begin
                 -- IF to ID
 
                 -- Keep on the same instruction if a stall is detected
+                if branch_true = '1' then
+                    pc          <= target;
+                    if_id.valid <= '0';
+                elsif stall = '0' then
+                    pc          <= pc_plus_4;
+                    if_id.valid <= '1';
+                end if;
+
+                -- Not relevant when valid = 0
                 if stall = '0' then
-                    pc <= pc_next;
-                    -- Flush if a branch/jump is taken
-                    if branch_true = '1' then
-                        if_id.valid <= '0';
-                    else 
-                        if_id.valid <= '1';
-                    end if;
                     if_id.pc <= pc;
                 end if;
 
