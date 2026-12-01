@@ -83,6 +83,9 @@ architecture behavioural of cpu_pipeline is
 	signal immediate : std_logic_vector(31 downto 0);
 	signal rs1_value : std_logic_vector(31 downto 0);
 	signal rs2_value : std_logic_vector(31 downto 0);
+
+    -- Stall if we have lw x4, ... before add x5, x4, x4 example
+    signal stall : std_logic;
 	
 	
 	-- EXECUTE STATE wires
@@ -94,14 +97,19 @@ architecture behavioural of cpu_pipeline is
 	-- ALU outputs and comparator output for branch condition
 	signal alu_result : std_logic_vector(31 downto 0);
 	signal branch_cond   : std_logic;
-	
+
+    -- Data forwarding signals
+    signal mem_fwd_value : std_logic_vector(31 downto 0);
+    signal rs1_fwd       : std_logic_vector(31 downto 0);
+	signal rs2_fwd       : std_logic_vector(31 downto 0);
 
 	-- MEM/WRITE STATE wires
 	
 	-- d_mem output and rd_value to write in reg_file, plus pipeline store enable
-	signal mem_out  : std_logic_vector(31 downto 0);
-	signal rd_value : std_logic_vector(31 downto 0);
-    signal dmem_we  : std_logic;
+	signal mem_out      : std_logic_vector(31 downto 0);
+	signal rd_value     : std_logic_vector(31 downto 0);
+    signal dmem_we      : std_logic;
+    signal wb_fwd_value : std_logic_vector(31 downto 0);
 	
 begin 
 
@@ -156,8 +164,9 @@ begin
 		
 	comprtr : entity work.comparator(behavioural)
 		port map(
-			rs1         => id_ex.rs1_value,
-			rs2         => id_ex.rs2_value,
+            -- Forwarded operators
+			rs1         => rs1_fwd,
+			rs2         => rs2_fwd,
 			funct3      => id_ex.funct3,
 			branch_cond => branch_cond
 		);
@@ -204,21 +213,45 @@ begin
     -- IF
     pc_plus_4 <= std_logic_vector(unsigned(pc) + 4);
     pc_next   <= target when branch_true = '1' else pc_plus_4;
-    imem_en   <= '1'; --keep one for now 
+    imem_en   <= not stall; --keep one for now 
 
     -- ID 
     halt_is <= '1' when instr = x"0000006F" else '0';
 
+    -- Stalling in case we load a register and the next instruction uses it as an R-type operand 
+    -- Extended to two cycles to avoid using loaded data during EX in the same cycle it comes out of WB 
+    stall <= '1' when ((id_ex.valid = '1'  and id_ex.mem_read = '1'  and id_ex.rd  /= "00000" and (id_ex.rd  = rs1 or id_ex.rd  = rs2))
+                 or  (ex_mem.valid = '1' and ex_mem.mem_read = '1' and ex_mem.rd /= "00000" and (ex_mem.rd = rs1 or ex_mem.rd = rs2)))
+                 and branch_true = '0'
+                 else '0';
+
     -- EX
+
+    -- Forwarded result for ALU multiplexer
     with id_ex.op1_sel select alu_a <= (others => '0') when OP1_ZERO,
                                        id_ex.pc when OP1_PC,
-                                       id_ex.rs1_value when OP1_RS1;
-    alu_b        <= id_ex.rs2_value when id_ex.op2_sel = '0' else id_ex.imm_value;
+                                       rs1_fwd when OP1_RS1;            
+    alu_b        <= rs2_fwd when id_ex.op2_sel = '0' else id_ex.imm_value;
     branch_true  <= id_ex.valid and (id_ex.jal or id_ex.jalr or (id_ex.branch and branch_cond));
     target       <= alu_result(31 downto 1) & '0' when id_ex.jalr = '1' else alu_result; -- jalr lsb is always 0
     -- (Enable read or/and write for data memory)
     dmem_en <= ex_mem.valid and (ex_mem.mem_read or ex_mem.mem_write);
     dmem_we <= ex_mem.valid and ex_mem.mem_write;
+
+    -- Data forwarding: 
+
+    -- Physically remove mem_out -> ALU path in case of a stall in MEM, to avoid using the critical path
+    wb_fwd_value <= mem_wb.pc_plus_4 when mem_wb.mem_to_reg = WB_PC else mem_wb.alu_res;   
+
+    mem_fwd_value <= ex_mem.pc_plus_4 when ex_mem.mem_to_reg = WB_PC else ex_mem.alu_res;
+
+    rs1_fwd <= mem_fwd_value when ex_mem.valid = '1' and ex_mem.reg_write = '1' and ex_mem.rd /= "00000" and ex_mem.rd = id_ex.rs1 else
+               wb_fwd_value  when mem_wb.valid = '1' and mem_wb.reg_write = '1' and mem_wb.rd /= "00000" and mem_wb.rd = id_ex.rs1 else
+               id_ex.rs1_value;
+
+    rs2_fwd <= mem_fwd_value when ex_mem.valid = '1' and ex_mem.reg_write = '1' and ex_mem.rd /= "00000" and ex_mem.rd = id_ex.rs2 else
+               wb_fwd_value  when mem_wb.valid = '1' and mem_wb.reg_write = '1' and mem_wb.rd /= "00000" and mem_wb.rd = id_ex.rs2 else
+               id_ex.rs2_value;
 
     -- WB
     rg_file_en <= mem_wb.valid and mem_wb.reg_write;
@@ -237,14 +270,31 @@ begin
                 mem_wb.valid <= '0';
             else    
                 
-                pc <= pc_next;
-
                 -- IF to ID
-                if_id.valid <= '1';
-                if_id.pc    <= pc;
+
+                -- Keep on the same instruction if a stall is detected
+                if stall = '0' then
+                    pc <= pc_next;
+                    -- Flush if a branch/jump is taken
+                    if branch_true = '1' then
+                        if_id.valid <= '0';
+                    else 
+                        if_id.valid <= '1';
+                    end if;
+                    if_id.pc <= pc;
+                end if;
 
                 -- ID to EX
-                id_ex.valid <= if_id.valid;
+
+                -- Let the load instruction get to WB and make the next instruction wait. 
+                -- Let the flush happen in case of a branch/jump.
+                -- Both cost 2 cycles
+                if stall = '1' or branch_true = '1' then 
+                    id_ex.valid <= '0';
+                else
+                    id_ex.valid <= if_id.valid;
+                end if;
+
                 id_ex.pc    <= if_id.pc;
                 id_ex.rs1_value <= rs1_value;
                 id_ex.rs2_value <= rs2_value;
@@ -264,8 +314,9 @@ begin
                 id_ex.jal <= jal;
                 id_ex.jalr <= jalr;
                 id_ex.halt <= halt_is;
+                
 
-                -- EX to MEM
+                -- EX to MEM 
                 ex_mem.valid <= id_ex.valid;
                 ex_mem.pc_plus_4 <= std_logic_vector(unsigned(id_ex.pc) + 4);
                 ex_mem.rd <= id_ex.rd;
@@ -275,7 +326,7 @@ begin
                 ex_mem.mem_read <= id_ex.mem_read;
                 ex_mem.mem_write <= id_ex.mem_write;
                 ex_mem.mem_to_reg <= id_ex.mem_to_reg;
-                ex_mem.rs2_value <= id_ex.rs2_value;
+                ex_mem.rs2_value <= rs2_fwd;            -- for addi x11, ... followed by sw x11, ...
                 ex_mem.halt <= id_ex.halt;
 
                 -- MEM to WB
