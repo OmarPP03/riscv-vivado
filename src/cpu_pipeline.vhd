@@ -21,7 +21,8 @@ entity cpu_pipeline is
 
 		dbg_rd_we    : out std_logic;
 		dbg_rd_addr  : out std_logic_vector(4 downto 0);
-		dbg_rd_value : out std_logic_vector(31 downto 0)
+		dbg_rd_value : out std_logic_vector(31 downto 0);
+		dbg_rd_fp    : out std_logic
 	
 	);
 
@@ -40,12 +41,13 @@ architecture behavioural of cpu_pipeline is
 
     -- PIPELINE STATE wires
 
-    signal pc_plus_4   : std_logic_vector(31 downto 0);  -- IF : PC + 4 
-    signal halt_is     : std_logic;                      -- ID : instruction is jal x0, x0
-    signal branch_true : std_logic;                      -- EX : branch needs to be taken 
-    signal target      : std_logic_vector(31 downto 0);  -- EX : branch target
-    signal dmem_en     : std_logic;                      -- MEM: data memory enable
-    signal rg_file_en  : std_logic;                      -- WB : reg_file enable
+    signal pc_plus_4   	 : std_logic_vector(31 downto 0);  -- IF : PC + 4 
+    signal halt_is     	 : std_logic;                      -- ID : instruction is jal x0, x0
+    signal branch_true 	 : std_logic;                      -- EX : branch needs to be taken 
+    signal target      	 : std_logic_vector(31 downto 0);  -- EX : branch target
+    signal dmem_en     	 : std_logic;                      -- MEM: data memory enable
+    signal rg_file_en  	 : std_logic;                      -- WB : reg_file enable
+	signal fp_rg_file_en : std_logic;					   -- fp_reg_file enable
 
 	-- FETCH STATE wires
 	-- Keep PC lenght 32 bits to avoid zero extension when its used as ALU operand (auipc, jal)
@@ -77,11 +79,23 @@ architecture behavioural of cpu_pipeline is
 	signal branch	  : std_logic;
 	signal jal		  : std_logic;
 	signal jalr	      : std_logic;
+	-- FP control outputs
+	signal rs1_fp 	 	 : std_logic;  
+	signal rs2_fp	 	 : std_logic;
+	signal rd_fp	  	 : std_logic;
+	signal op_fp 	  	 : alu_fp_op;  
+	signal fp_arithmetic : std_logic;  
 
 	-- imm_gen and reg_file outputs
-	signal immediate : std_logic_vector(31 downto 0);
-	signal rs1_value : std_logic_vector(31 downto 0);
-	signal rs2_value : std_logic_vector(31 downto 0);
+	signal immediate	: std_logic_vector(31 downto 0);
+	signal rs1_value	: std_logic_vector(31 downto 0);
+	signal rs2_value 	: std_logic_vector(31 downto 0);
+	signal fp_rs1_value : std_logic_vector(31 downto 0);
+	signal fp_rs2_value : std_logic_vector(31 downto 0);
+	
+	-- Select between integer and float values
+	signal rs1_sel_value : std_logic_vector(31 downto 0);
+	signal rs2_sel_value : std_logic_vector(31 downto 0);
 
     -- Stall if we have lw x4, ... before add x5, x4, x4 example
     signal stall : std_logic;
@@ -101,6 +115,7 @@ architecture behavioural of cpu_pipeline is
     signal mem_fwd_value : std_logic_vector(31 downto 0);
     signal rs1_fwd       : std_logic_vector(31 downto 0);
 	signal rs2_fwd       : std_logic_vector(31 downto 0);
+
 
 	-- MEM/WRITE STATE wires
 	
@@ -125,6 +140,7 @@ begin
 		);
 		
 	rg_file : entity work.register_file(behavioural)
+		generic map (ZERO_REG => true)
 		port map(
 			data_wr  => rd_value,               
 			rd_addr  => mem_wb.rd,    -- from WB
@@ -136,22 +152,41 @@ begin
 			data2	 => rs2_value	
 		);
 		
+	fp_rg_file : entity work.register_file(behavioural)
+		generic map (ZERO_REG => false)
+		port map(
+			data_wr  => rd_value,               
+			rd_addr  => mem_wb.rd,    -- from WB
+			rs1_addr => rs1,          -- from ID
+			rs2_addr => rs2,  
+			clk 	 => clk, 
+			w_enable => fp_rg_file_en,         
+			data1    => fp_rs1_value, 
+			data2	 => fp_rs2_value	
+		);
+		
 	ctr_unit : entity work.control_unit(behavioural)
 		port map(
-			op_code    => opcode,
-			funct3     => funct3,
-			funct7     => funct7,
-			reg_write  => reg_write,
-			op1_sel    => op1_sel,
-			op2_sel    => op2_sel,
-			mem_read   => mem_read,
-			mem_write  => mem_write,
-			mem_to_reg => mem_to_reg,
-			op_alu     => op_alu,
-			imm_sel    => imm_sel,
-			branch	   => branch,
-			jal		   => jal,
-			jalr	   => jalr
+			op_code   	  => opcode,
+			funct3     	  => funct3,
+			funct7     	  => funct7,
+			rs2_field  	  => rs2,
+			reg_write  	  => reg_write,
+			op1_sel    	  => op1_sel,
+			op2_sel    	  => op2_sel,
+			mem_read  	  => mem_read,
+			mem_write 	  => mem_write,
+			mem_to_reg 	  => mem_to_reg,
+			op_alu   	  => op_alu,
+			imm_sel   	  => imm_sel,
+			branch	 	  => branch,
+			jal		  	  => jal,
+			jalr	  	  => jalr,
+			rs1_fp 	 	  => rs1_fp,
+			rs2_fp	 	  => rs2_fp,
+			rd_fp	  	  => rd_fp,
+			op_fp 	  	  => op_fp, 
+			fp_arithmetic => fp_arithmetic
 		);
 		
 	im_gen : entity work.immediate_generator(behavioural)
@@ -194,9 +229,10 @@ begin
 	-- Connect wires to port
 	dbg_pc       <= pc;
 	dbg_instr    <= instr;
-	dbg_rd_we    <= rg_file_en;
+	dbg_rd_we    <= rg_file_en or fp_rg_file_en;
 	dbg_rd_addr  <= mem_wb.rd;
 	dbg_rd_value <= rd_value; 
+	dbg_rd_fp    <= mem_wb.rd_fp;
     dbg_finish   <= mem_wb.valid;
     dbg_halt     <= mem_wb.valid and mem_wb.halt;   
 	
@@ -217,11 +253,15 @@ begin
 
     -- Stalling in case we load a register and the next instruction uses it as a source operand
     -- Extended to two cycles to avoid using loaded data during EX in the same cycle it comes out of WB 
-    stall <= '1' when if_id.valid = '1' 
-                 and((id_ex.valid = '1'  and id_ex.mem_read = '1'  and id_ex.rd  /= "00000" and (id_ex.rd  = rs1 or id_ex.rd  = rs2))
-                 or  (ex_mem.valid = '1' and ex_mem.mem_read = '1' and ex_mem.rd /= "00000" and (ex_mem.rd = rs1 or ex_mem.rd = rs2)))
-                 else '0';
+    stall <= '1' when if_id.valid = '1' and
+          ((id_ex.valid  = '1' and id_ex.mem_read  = '1' and (reg_match(id_ex.rd,  id_ex.rd_fp,  rs1, rs1_fp) or reg_match(id_ex.rd,  id_ex.rd_fp,  rs2, rs2_fp)))
+        or (ex_mem.valid = '1' and ex_mem.mem_read = '1' and (reg_match(ex_mem.rd, ex_mem.rd_fp, rs1, rs1_fp) or reg_match(ex_mem.rd, ex_mem.rd_fp, rs2, rs2_fp))))
+         else '0';
+
     imem_en   <= not stall;
+	--Select integer or fp operation
+	rs1_sel_value <= fp_rs1_value when rs1_fp = '1' else rs1_value;
+	rs2_sel_value <= fp_rs2_value when rs2_fp = '1' else rs2_value;
 
     -- EX
 
@@ -235,6 +275,7 @@ begin
     -- (Enable read or/and write for data memory)
     dmem_en <= ex_mem.valid and (ex_mem.mem_read or ex_mem.mem_write);
     dmem_we <= ex_mem.valid and ex_mem.mem_write;
+	
 
     -- Data forwarding: 
 
@@ -243,16 +284,17 @@ begin
 
     mem_fwd_value <= ex_mem.pc_plus_4 when ex_mem.mem_to_reg = WB_PC else ex_mem.alu_res;
 
-    rs1_fwd <= mem_fwd_value when ex_mem.valid = '1' and ex_mem.reg_write = '1' and ex_mem.rd /= "00000" and ex_mem.rd = id_ex.rs1 else
-               wb_fwd_value  when mem_wb.valid = '1' and mem_wb.reg_write = '1' and mem_wb.rd /= "00000" and mem_wb.rd = id_ex.rs1 else
+    rs1_fwd <= mem_fwd_value when ex_mem.valid = '1' and ex_mem.reg_write = '1' and reg_match(ex_mem.rd, ex_mem.rd_fp, id_ex.rs1, id_ex.rs1_fp) else
+			   wb_fwd_value  when mem_wb.valid = '1' and mem_wb.reg_write = '1' and reg_match(mem_wb.rd, mem_wb.rd_fp, id_ex.rs1, id_ex.rs1_fp) else
                id_ex.rs1_value;
 
-    rs2_fwd <= mem_fwd_value when ex_mem.valid = '1' and ex_mem.reg_write = '1' and ex_mem.rd /= "00000" and ex_mem.rd = id_ex.rs2 else
-               wb_fwd_value  when mem_wb.valid = '1' and mem_wb.reg_write = '1' and mem_wb.rd /= "00000" and mem_wb.rd = id_ex.rs2 else
+    rs2_fwd <= mem_fwd_value when ex_mem.valid = '1' and ex_mem.reg_write = '1' and reg_match(ex_mem.rd, ex_mem.rd_fp, id_ex.rs2, id_ex.rs2_fp) else
+               wb_fwd_value  when mem_wb.valid = '1' and mem_wb.reg_write = '1' and reg_match(mem_wb.rd, mem_wb.rd_fp, id_ex.rs2, id_ex.rs2_fp) else
                id_ex.rs2_value;
 
     -- WB
-    rg_file_en <= mem_wb.valid and mem_wb.reg_write;
+    rg_file_en	  <= mem_wb.valid and mem_wb.reg_write and not mem_wb.rd_fp;
+	fp_rg_file_en <= mem_wb.valid and mem_wb.reg_write and mem_wb.rd_fp;
     with mem_wb.mem_to_reg select rd_value <= mem_wb.alu_res when WB_ALU,
                                               mem_wb.pc_plus_4 when WB_PC,
                                               mem_out when WB_MEM;
@@ -296,8 +338,8 @@ begin
                 end if;
 
                 id_ex.pc    <= if_id.pc;
-                id_ex.rs1_value <= rs1_value;
-                id_ex.rs2_value <= rs2_value;
+                id_ex.rs1_value <= rs1_sel_value;
+                id_ex.rs2_value <= rs2_sel_value;
                 id_ex.imm_value <= immediate;
                 id_ex.rs1 <= rs1;
                 id_ex.rs2 <= rs2;
@@ -313,6 +355,11 @@ begin
                 id_ex.branch <= branch;
                 id_ex.jal <= jal;
                 id_ex.jalr <= jalr;
+				id_ex.rs1_fp <= rs1_fp;  
+				id_ex.rs2_fp <= rs2_fp;  
+				id_ex.rd_fp <= rd_fp;
+				id_ex.op_fp  <= op_fp;   
+				id_ex.fp_arithmetic <= fp_arithmetic;
                 id_ex.halt <= halt_is;
                 
 
@@ -320,6 +367,7 @@ begin
                 ex_mem.valid <= id_ex.valid;
                 ex_mem.pc_plus_4 <= std_logic_vector(unsigned(id_ex.pc) + 4);
                 ex_mem.rd <= id_ex.rd;
+				ex_mem.rd_fp <= id_ex.rd_fp;
                 ex_mem.alu_res <= alu_result;
                 ex_mem.funct3 <= id_ex.funct3;
                 ex_mem.reg_write <= id_ex.reg_write;
@@ -333,6 +381,7 @@ begin
                 mem_wb.valid <= ex_mem.valid;
                 mem_wb.pc_plus_4 <= ex_mem.pc_plus_4;
                 mem_wb.rd <= ex_mem.rd;
+				mem_wb.rd_fp <= ex_mem.rd_fp;
                 mem_wb.alu_res <= ex_mem.alu_res;
                 mem_wb.reg_write <= ex_mem.reg_write;
                 mem_wb.mem_to_reg <= ex_mem.mem_to_reg;

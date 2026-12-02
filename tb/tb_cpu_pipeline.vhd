@@ -16,12 +16,14 @@ architecture behavioural of tb_cpu_pipeline is
     signal dbg_rd_we    : std_logic;
 	signal dbg_rd_addr  : std_logic_vector(4 downto 0);
 	signal dbg_rd_value : std_logic_vector(31 downto 0);
+	signal dbg_rd_fp	: std_logic;
     signal dbg_finish   : std_logic;
     signal dbg_halt     : std_logic;
 
     -- Register file array copy
     type reg_array is array (0 to 31) of std_logic_vector(31 downto 0);
-    signal registers : reg_array := (others => (others => '0'));
+    signal registers  : reg_array := (others => (others => '0'));
+	signal fregisters : reg_array := (others => (others => '0'));
 
 begin
 
@@ -50,15 +52,21 @@ begin
 
     utt : entity work.cpu_pipeline(behavioural) generic map (MEM_FILE => "tb/iaxpy.mem") port map (clk => clk, reset => reset, dbg_pc => dbg_pc, 
                                                     dbg_instr => dbg_instr, dbg_rd_we => dbg_rd_we, dbg_rd_addr => dbg_rd_addr,
-                                                    dbg_rd_value => dbg_rd_value, dbg_finish => dbg_finish, dbg_halt => dbg_halt);
+                                                    dbg_rd_value => dbg_rd_value, dbg_rd_fp => dbg_rd_fp, dbg_finish => dbg_finish, dbg_halt => dbg_halt);
 
     clk <= not clk after 5 ns when not done;
 
     process(clk) begin
         if rising_edge(clk) then
-            if dbg_rd_we = '1' and dbg_rd_addr /= "00000" then                  -- x0 is always zero
-                registers(to_integer(unsigned(dbg_rd_addr))) <= dbg_rd_value;
-                report "x" & integer'image(to_integer(unsigned(dbg_rd_addr))) & " = " & to_hstring(dbg_rd_value);
+            if dbg_rd_we = '1' then              
+				if dbg_rd_fp = '1' then
+					fregisters(to_integer(unsigned(dbg_rd_addr))) <= dbg_rd_value;
+					report "f" & integer'image(to_integer(unsigned(dbg_rd_addr))) & " = " & to_hstring(dbg_rd_value);
+				else 
+					registers(to_integer(unsigned(dbg_rd_addr))) <= dbg_rd_value;
+					report "x" & integer'image(to_integer(unsigned(dbg_rd_addr))) & " = " & to_hstring(dbg_rd_value);
+end if;
+				end if;
             end if;
         end if;
     end process;

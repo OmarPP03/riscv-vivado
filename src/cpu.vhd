@@ -60,6 +60,7 @@ architecture behavioural of cpu is
 	signal jal		  : std_logic;
 	signal jalr	      : std_logic;
 	
+	
 	-- Latched control outputs
 	signal op1_sel_q    : op1_selector := OP1_RS1;
 	signal op2_sel_q    : std_logic := '0';
@@ -134,20 +135,26 @@ begin
 		
 	ctr_unit : entity work.control_unit(behavioural)
 		port map(
-			op_code    => opcode,
-			funct3     => funct3,
-			funct7     => funct7,
-			reg_write  => reg_write,
-			op1_sel    => op1_sel,
-			op2_sel    => op2_sel,
-			mem_read   => mem_read,
-			mem_write  => mem_write,
-			mem_to_reg => mem_to_reg,
-			op_alu     => op_alu,
-			imm_sel    => imm_sel,
-			branch	   => branch,
-			jal		   => jal,
-			jalr	   => jalr
+			op_code   	  => opcode,
+			funct3    	  => funct3,
+			funct7    	  => funct7,
+			rs2_field	  => rs2,
+			reg_write 	  => reg_write,
+			op1_sel  	  => op1_sel,
+			op2_sel   	  => op2_sel,
+			mem_read  	  => mem_read,
+			mem_write 	  => mem_write,
+			mem_to_reg 	  => mem_to_reg,
+			op_alu     	  => op_alu,
+			imm_sel  	  => imm_sel,
+			branch	 	  => branch, 
+			jal		  	  => jal,
+			jalr	  	  => jalr,
+			rs1_fp 	  	  => open,	
+			rs2_fp	   	  => open,
+			rd_fp 	   	  => open,
+			op_fp	  	  => open,	
+			fp_arithmetic => open
 		);
 		
 	im_gen : entity work.immediate_generator(behavioural)
