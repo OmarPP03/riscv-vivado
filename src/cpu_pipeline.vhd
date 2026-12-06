@@ -116,6 +116,10 @@ architecture behavioural of cpu_pipeline is
     signal rs1_fwd       : std_logic_vector(31 downto 0);
 	signal rs2_fwd       : std_logic_vector(31 downto 0);
 
+	-- FP execute unit inputs 
+	signal fp_res    : std_logic_vector(31 downto 0);
+	signal ex_result : std_logic_vector(31 downto 0);
+
 
 	-- MEM/WRITE STATE wires
 	
@@ -212,6 +216,15 @@ begin
 			op_alu => id_ex.op_alu,
 			res    => alu_result
 		);
+	
+	fp_alu_unit : entity work.fp_unit(behavioural)
+		port map(
+			-- Use forwarded operands 
+			a 	  => rs1_fwd,
+			b	  => rs2_fwd,
+			op_fp => id_ex.op_fp,
+			res   => fp_res
+		);
 		
 	dme : entity work.data_memory(behavioural)
 		port map(
@@ -275,6 +288,9 @@ begin
     -- (Enable read or/and write for data memory)
     dmem_en <= ex_mem.valid and (ex_mem.mem_read or ex_mem.mem_write);
     dmem_we <= ex_mem.valid and ex_mem.mem_write;
+
+	-- Choose between ALU result or FP result
+	ex_result <= fp_res when id_ex.op_fp /= FP_NONE else alu_result;
 	
 
     -- Data forwarding: 
@@ -368,7 +384,7 @@ begin
                 ex_mem.pc_plus_4 <= std_logic_vector(unsigned(id_ex.pc) + 4);
                 ex_mem.rd <= id_ex.rd;
 				ex_mem.rd_fp <= id_ex.rd_fp;
-                ex_mem.alu_res <= alu_result;
+                ex_mem.alu_res <= ex_result;
                 ex_mem.funct3 <= id_ex.funct3;
                 ex_mem.reg_write <= id_ex.reg_write;
                 ex_mem.mem_read <= id_ex.mem_read;

@@ -14,9 +14,9 @@ package rv_pkg is
     );
 	
 	type alu_fp_op is (
-		FP_NONE, -- FP unit not needed
+		FP_NONE, -- FP unit not needed      
 		FP_ADD, FP_SUB, FP_MUL,
-		FP_SGNJ, FP_SGNJN, FP_SGNJX, 				  -- Sign injection: exponent and significand from rs1 and sgnb/inverted sgnb/xor sgnb from rs2
+		FP_SGNJ, FP_SGNJN, FP_SGNJX, 				  -- Sign injection: exponent and significand from rs1 and sgnb/inverted sgnb/xor from rs2
 		FP_MIN, FP_MAX, FP_EQ, FP_LT, FP_LE,		  -- min(a,b), max(a,b), a = b (boolean), a < b, a <= b  
 		FP_CVT_WS, FP_CVT_WUS, FP_CVT_SW, FP_CVT_SWU  -- float to signed int, float to unsigned int, viceversa
 	);

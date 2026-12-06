@@ -20,7 +20,7 @@ architecture behavioural of alu is
         process(all)
         variable shamt : natural range 0 to 31;
         begin
-            shamt := to_integer(unsigned(b(4 downto 0))); -- RV32I uses the least 5 significant bits of the second shift operand.
+            shamt := to_integer(unsigned(b(4 downto 0))); -- RV32I uses the least 5 significant bits of the second shift operand (2^5 = 32).
             case op_alu is
                 when ALU_ADD => res <= std_logic_vector(unsigned(a) + unsigned(b));
                 when ALU_SUB => res <= std_logic_vector(unsigned(a) - unsigned(b));
