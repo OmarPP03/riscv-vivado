@@ -100,7 +100,7 @@ package rv_pkg is
 
         -- Carried until WB
         rd    : std_logic_vector(4 downto 0);
-		rd_fp : std_logic_vector(4 downto 0);
+		rd_fp : std_logic;
 
         -- ALU latched output
         alu_res     : std_logic_vector(31 downto 0);
@@ -124,7 +124,7 @@ package rv_pkg is
         -- pc_plus_4 written in rd by jal/jalr during WB
         pc_plus_4 : std_logic_vector(31 downto 0);
         rd        : std_logic_vector(4 downto 0);
-		rd_fp 	  : std_logic_vector(4 downto 0);
+		rd_fp 	  : std_logic;
 
         alu_res    : std_logic_vector(31 downto 0);
         reg_write  : std_logic;
