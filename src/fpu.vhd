@@ -1,0 +1,198 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.rv_pkg.all;
+
+entity fpu is
+
+    port(
+        clk, reset : in std_logic;
+        start      : in std_logic; -- 1 cycle for long FP operation
+        op         : in alu_fp_op; -- is arithmetic 
+        a, b       : in std_logic_vector(31 downto 0);
+        ack        : in std_logic; -- pipeline wrote res, back to idle
+
+        busy       : out std_logic; -- operation in progress
+        done       : out std_logic; -- res held until ack
+        res        : out std_logic_vector(31 downto 0)    
+    );
+
+end entity fpu;
+
+architecture behavioural of fpu is
+
+    -- Priority encoder: used to normalize the leading zero count of the sum
+    function prioenc(v : unsigned(26 downto 0)) return natural is
+    begin
+        for i in 26 downto 0 loop
+            if v(i) = '1' then return 26 - i; end if;
+        end loop;
+        return 27;
+    end function;
+
+    -- Operation state
+    type fpu_state is (F_IDLE, F_ALIGN, F_ADD, F_NORM, F_ROUND, F_DONE);
+    signal state : fpu_state;
+
+    -- operands latched on start
+    signal a_q, b_q : std_logic_vector(31 downto 0);    
+    signal sub_q    : std_logic; -- 1 if op = FP_SUB
+
+    -- cycle 1 combinational
+    signal a_ge_b          : std_logic;
+    signal big, small      : std_logic_vector(31 downto 0);
+    signal sgn_big, sgn_sm : std_logic;
+    signal e_big, e_sm     : unsigned(7 downto 0);       -- exponent, 0 treated as 1 (subnormal)
+    signal m_big, m_sm     : unsigned(26 downto 0);      -- 1.mantissa & G R S  (24 + 3 bits)
+    signal diff            : unsigned(7 downto 0);       -- exponent difference
+    signal h_big, h_small  : std_logic;                  -- '1' if exp /= 0 (hidden bit)
+    signal m_sm_sh         : unsigned(26 downto 0);
+    signal sticky          : std_logic;
+
+    -- Infra-state registers
+    -- Cycle 1 (align)
+    signal m_big_q, m_sm_q  : unsigned(26 downto 0);
+    signal e_big_q          : unsigned(7 downto 0) := x"01"; -- avoid bound check failure
+    signal sgn_q, eff_sub_q : std_logic;
+    -- special cases (cycle 1)
+    signal a_nan, b_nan, a_inf, b_inf : std_logic;
+    signal special_q                  : std_logic;
+    signal special_res_q              : std_logic_vector(31 downto 0);
+    -- Cycle 2 (add, sub)
+    signal sum_q            : unsigned(27 downto 0);   -- one extra bit for the carry
+    -- cycle 3 (normalize)
+    signal prio, sh   : natural range 0 to 27;
+    signal norm_m   : unsigned(26 downto 0);
+    signal norm_e   : unsigned(8 downto 0);
+    signal zero_q   : std_logic;
+    -- cycle 4 (round)
+    signal round_up : std_logic;
+    signal mant     : unsigned(24 downto 0);
+    signal exp_fin  : unsigned(8 downto 0);
+    signal frac_fin : unsigned(22 downto 0);
+    signal res_q    : std_logic_vector(31 downto 0);
+
+begin
+
+    -- Find if operands NaN or +-inf
+    a_nan <= '1' when a_q(30 downto 23) = x"FF" and unsigned(a_q(22 downto 0)) /= 0 else '0';
+    b_nan <= '1' when b_q(30 downto 23) = x"FF" and unsigned(b_q(22 downto 0)) /= 0 else '0';
+    a_inf <= '1' when a_q(30 downto 23) = x"FF" and unsigned(a_q(22 downto 0)) = 0 else '0';
+    b_inf <= '1' when b_q(30 downto 23) = x"FF" and unsigned(b_q(22 downto 0)) = 0 else '0';
+
+    -- Compare operands magnitude
+    a_ge_b <= '1' when unsigned(a_q(30 downto 0)) >= unsigned(b_q(30 downto 0)) else '0';
+    big    <= a_q when a_ge_b = '1' else b_q;
+    small  <= b_q when a_ge_b = '1' else a_q;
+
+    -- a - b = a + (-b)
+    sgn_big <= a_q(31)              when a_ge_b = '1' else b_q(31) xor sub_q;
+    sgn_sm  <= b_q(31) xor sub_q    when a_ge_b = '1' else a_q(31);
+
+    h_big   <= '0' when big(30 downto 23) = x"00" else '1';
+    h_small <= '0' when small(30 downto 23) = x"00" else '1';
+    -- Exponents: a subnormal (exponent 0) behaves like exponent 1 with hidden bit 0
+    e_big <= x"01" when big(30 downto 23)   = x"00" else unsigned(big(30 downto 23));
+    e_sm  <= x"01" when small(30 downto 23) = x"00" else unsigned(small(30 downto 23));
+
+    -- Mantissas: hidden bit & 23 bits & "000" (guard, round, sticky)
+    m_big <= unsigned(h_big & big(22 downto 0) & "000");
+    m_sm  <= unsigned(h_small & small(22 downto 0) & "000");
+
+    -- Alignment: only the small operand is shifted
+    diff       <= e_big - e_sm;
+    m_sm_sh <= shift_right(m_sm, to_integer(diff));
+    -- sticky bit (OR of all discarded bits)
+    sticky  <= '1' when shift_left(m_sm_sh, to_integer(diff)) /= m_sm else '0';
+
+    -- Normalize: limit left shift so that exponent does not go below 1 after addition/subtraction 
+    prio <= prioenc(sum_q(26 downto 0));
+    sh <= minimum(prio, to_integer(e_big_q) - 1);
+
+    -- Round: round to nearest, ties to even
+    round_up <= norm_m(2) and (norm_m(1) or norm_m(0) or norm_m(3));
+    mant     <= ('0' & norm_m(26 downto 3)) + 1 when round_up = '1' else ('0' & norm_m(26 downto 3));
+    exp_fin  <= norm_e + 1 when mant(24) = '1' else
+                norm_e     when mant(23) = '1' else
+                (others => '0');   -- subnormal
+    frac_fin <= mant(23 downto 1) when mant(24) = '1' else mant(22 downto 0);
+
+
+    -- Assign state signals concurrently 
+    busy <= '0' when state = F_IDLE else '1';
+    done <= '1' when state = F_DONE else '0';
+
+    process(clk) begin
+        if rising_edge(clk) then
+            if reset = '1' then 
+                state <= F_IDLE;
+            else
+                case state is
+
+                    when F_IDLE => 
+                        if start = '1' then
+                            a_q   <= a;
+                            b_q   <= b;
+                            sub_q <= '1' when op = FP_SUB else '0';
+                            state <= F_ALIGN; 
+                        end if;
+                        
+                    when F_ALIGN => 
+                        m_big_q   <= m_big;
+                        m_sm_q    <= m_sm_sh(26 downto 1) & (m_sm_sh(0) or sticky);
+                        e_big_q   <= e_big;
+                        sgn_q     <= sgn_big;
+                        eff_sub_q <= sgn_big xor sgn_sm;
+                        special_q <= a_nan or b_nan or a_inf or b_inf;
+                        if a_nan = '1' or b_nan = '1' or (a_inf = '1' and b_inf = '1' and (sgn_big xor sgn_sm) = '1') then
+                            special_res_q <= x"7FC00000";  -- NaN, or inf - inf
+                        else
+                            special_res_q <= sgn_big & x"FF" & (22 downto 0 => '0');   -- inf is always "big"
+                        end if;
+                        state     <= F_ADD;
+
+                    when F_ADD =>
+                        if eff_sub_q = '1' then
+                            sum_q <= ('0' & m_big_q) - ('0' & m_sm_q); -- Extend to 28 bits to save carry
+                        else
+                            sum_q <= ('0' & m_big_q) + ('0' & m_sm_q);
+                        end if;
+                        state <= F_NORM;
+
+                    when F_NORM =>
+                        if sum_q(27) = '1' then  -- carry: shift right
+                            norm_m <= sum_q(27 downto 2) & (sum_q(1) or sum_q(0));
+                            norm_e <= ('0' & e_big_q) + 1;
+                        else                     -- shift left by sh
+                            norm_m <= shift_left(sum_q(26 downto 0), sh);
+                            norm_e <= ('0' & e_big_q) - sh;
+                        end if;
+                        zero_q <= '1' when sum_q = 0 else '0';
+                        state  <= F_ROUND;
+
+                    when F_ROUND =>
+                        if special_q = '1' then
+                            res_q <= special_res_q;
+                        elsif zero_q = '1' then
+                            res_q <= (sgn_q and not eff_sub_q) & (30 downto 0 => '0');   -- x - x = +0
+                        elsif exp_fin >= 255 then
+                            res_q <= sgn_q & x"FF" & (22 downto 0 => '0');               -- overflow: inf
+                        else
+                            res_q <= sgn_q & std_logic_vector(exp_fin(7 downto 0)) & std_logic_vector(frac_fin);
+                        end if;
+                        state <= F_DONE;
+
+                    when F_DONE =>
+                        if ack = '1' then
+                            state <= F_IDLE;
+                        end if;
+
+                    when others => null;
+                end case;
+            end if;
+        end if;
+    end process;
+
+    res <= res_q;
+
+end architecture;
