@@ -3,8 +3,9 @@ use ieee.std_logic_1164.all;
 use std.textio.all;
 use work.rv_pkg.all;
 
--- Reads tb/fadd_vectors.txt: one vector per line, "op a b expected" (op: 0 = FADD, 1 = FSUB, hex operands)
+-- One vector per line, "op a b expected", hex operand
 -- Expected results computed with numpy float32 (IEEE 754, round to nearest even, canonical NaN)
+
 entity tb_fpu is
 	generic (VEC_FILE : string := "tb/fadd_vectors.txt");
 end entity;
@@ -13,11 +14,12 @@ architecture behavioural of tb_fpu is
     signal clk, reset, start, ack, busy, done : std_logic := '0';
     signal op        : alu_fp_op := FP_NONE;
     signal a, b, res : std_logic_vector(31 downto 0) := (others => '0');
+	signal rm        : std_logic_vector(2 downto 0)  := (others => '0');
     signal finished  : boolean := false;
 begin
     uut : entity work.fpu(behavioural)
         port map (clk => clk, reset => reset, start => start, op => op, a => a, b => b,
-                  ack => ack, busy => busy, done => done, res => res);
+                  ack => ack, busy => busy, done => done, res => res, rm => rm);
 
     clk <= not clk after 5 ns when not finished;
 
@@ -37,12 +39,16 @@ begin
 
             -- dispatch: one-cycle start pulse
             wait until falling_edge(clk);
-            a <= va; b <= vb; start <= '1';
+            a <= va; b <= vb; rm <= vb(2 downto 0); start <= '1';
             case vop is
-				when 0      => op <= FP_ADD;
-				when 1      => op <= FP_SUB;
-				when others => op <= FP_MUL;
-			end case;
+                when 0      => op <= FP_ADD;
+                when 1      => op <= FP_SUB;
+                when 2      => op <= FP_MUL;
+                when 3      => op <= FP_CVT_WS;
+                when 4      => op <= FP_CVT_WUS;
+                when 5      => op <= FP_CVT_SW;
+                when others => op <= FP_CVT_SWU;
+            end case;
             wait until falling_edge(clk);
             start <= '0';
 
