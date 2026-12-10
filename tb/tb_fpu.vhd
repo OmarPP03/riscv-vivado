@@ -6,6 +6,7 @@ use work.rv_pkg.all;
 -- Reads tb/fadd_vectors.txt: one vector per line, "op a b expected" (op: 0 = FADD, 1 = FSUB, hex operands)
 -- Expected results computed with numpy float32 (IEEE 754, round to nearest even, canonical NaN)
 entity tb_fpu is
+	generic (VEC_FILE : string := "tb/fadd_vectors.txt");
 end entity;
 
 architecture behavioural of tb_fpu is
@@ -21,7 +22,7 @@ begin
     clk <= not clk after 5 ns when not finished;
 
     process
-        file     vf       : text open read_mode is "tb/fadd_vectors.txt";
+        file     vf       : text open read_mode is VEC_FILE;
         variable l        : line;
         variable vop      : integer;
         variable va, vb, vexp : std_logic_vector(31 downto 0);
@@ -37,7 +38,11 @@ begin
             -- dispatch: one-cycle start pulse
             wait until falling_edge(clk);
             a <= va; b <= vb; start <= '1';
-            if vop = 0 then op <= FP_ADD; else op <= FP_SUB; end if;
+            case vop is
+				when 0      => op <= FP_ADD;
+				when 1      => op <= FP_SUB;
+				when others => op <= FP_MUL;
+			end case;
             wait until falling_edge(clk);
             start <= '0';
 
@@ -57,7 +62,7 @@ begin
             ack <= '0';
         end loop;
 
-        report "tb_fpu_vectors: " & integer'image(n) & " vectors, " & integer'image(errors) & " errors.";
+        report "tb_fpu: " & integer'image(n) & " vectors, " & integer'image(errors) & " errors.";
         finished <= true;
         wait;
     end process;
