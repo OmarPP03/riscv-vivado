@@ -22,7 +22,8 @@ entity cpu_pipeline is
 		dbg_rd_we    : out std_logic;
 		dbg_rd_addr  : out std_logic_vector(4 downto 0);
 		dbg_rd_value : out std_logic_vector(31 downto 0);
-		dbg_rd_fp    : out std_logic
+		dbg_rd_fp    : out std_logic;
+		dbg_fpu_wb   : out std_logic
 	
 	);
 
@@ -97,7 +98,7 @@ architecture behavioural of cpu_pipeline is
 	signal rs1_sel_value : std_logic_vector(31 downto 0);
 	signal rs2_sel_value : std_logic_vector(31 downto 0);
 
-    -- Stall if we have lw x4, ... before add x5, x4, x4 example
+    -- Stall if we have lw x4, ... before add x5, x4, x4 example 
     signal stall : std_logic;
 	
 	
@@ -117,9 +118,26 @@ architecture behavioural of cpu_pipeline is
 	signal rs2_fwd       : std_logic_vector(31 downto 0);
 
 	-- FP execute unit inputs 
-	signal fp_res    : std_logic_vector(31 downto 0);
-	signal ex_result : std_logic_vector(31 downto 0);
-
+	signal fp_res    	  : std_logic_vector(31 downto 0);
+	signal ex_result 	  : std_logic_vector(31 downto 0);
+	-- FP arithmetic handling
+	signal fpu_start 	  : std_logic;
+	signal fpu_wb		  : std_logic;
+	signal fpu_busy       : std_logic;
+	signal fpu_done		  : std_logic;
+	signal fpu_res    	  : std_logic_vector(31 downto 0);
+	
+	signal fpu_rd_q    : std_logic_vector(4 downto 0);   -- destination of the operation in the FPU
+	signal fpu_rd_fp_q : std_logic;  					 -- 1 => f register, 0 => x register
+	signal wr_addr     : std_logic_vector(4 downto 0);   -- register file write port (WB or FPU)
+	signal wr_data     : std_logic_vector(31 downto 0);
+	
+	-- Out of Order completion signals
+	signal pending_valid  			 : std_logic;					  -- is there a pending operation? (fp operation in EX or FPU working but writing in next cycle)
+	signal pending_rd     			 : std_logic_vector(4 downto 0);  -- destination register (id_ex.rd or fpu_rd_q)
+	signal pending_fp     			 : std_logic;					  -- id_ex.rd_fp or fpu_rd_fp_q
+	signal load_stall, fpu_stall 	 : std_logic;					  -- Choose between load-use stall or pending operation and instruction in ID
+	
 
 	-- MEM/WRITE STATE wires
 	
@@ -146,9 +164,9 @@ begin
 	rg_file : entity work.register_file(behavioural)
 		generic map (ZERO_REG => true)
 		port map(
-			data_wr  => rd_value,               
-			rd_addr  => mem_wb.rd,    -- from WB
-			rs1_addr => rs1,          -- from ID
+			data_wr  => wr_data,               
+			rd_addr  => wr_addr,    
+			rs1_addr => rs1,          
 			rs2_addr => rs2,  
 			clk 	 => clk, 
 			w_enable => rg_file_en,         
@@ -159,9 +177,9 @@ begin
 	fp_rg_file : entity work.register_file(behavioural)
 		generic map (ZERO_REG => false)
 		port map(
-			data_wr  => rd_value,               
-			rd_addr  => mem_wb.rd,    -- from WB
-			rs1_addr => rs1,          -- from ID
+			data_wr  => wr_data,               
+			rd_addr  => wr_addr,    
+			rs1_addr => rs1,          
 			rs2_addr => rs2,  
 			clk 	 => clk, 
 			w_enable => fp_rg_file_en,         
@@ -226,6 +244,22 @@ begin
 			res   => fp_res
 		);
 		
+	fpu_unit : entity work.fpu(behavioural)
+		port map(
+			clk   => clk,
+			reset => reset,
+			start => fpu_start,
+			op 	  => id_ex.op_fp,
+			a     => rs1_fwd,
+			b     => rs2_fwd,
+			rm    => id_ex.funct3,
+			ack   => fpu_wb,
+			busy  => fpu_busy,
+			done  => fpu_done,
+			res   => fpu_res
+		);
+	
+		
 	dme : entity work.data_memory(behavioural)
 		port map(
 			clk      => clk,
@@ -243,9 +277,10 @@ begin
 	dbg_pc       <= pc;
 	dbg_instr    <= instr;
 	dbg_rd_we    <= rg_file_en or fp_rg_file_en;
-	dbg_rd_addr  <= mem_wb.rd;
-	dbg_rd_value <= rd_value; 
-	dbg_rd_fp    <= mem_wb.rd_fp;
+	dbg_rd_addr  <= wr_addr;
+	dbg_rd_value <= wr_data;
+	dbg_rd_fp    <= fpu_rd_fp_q when fpu_wb = '1' else mem_wb.rd_fp;
+	dbg_fpu_wb   <= fpu_wb;
     dbg_finish   <= mem_wb.valid;
     dbg_halt     <= mem_wb.valid and mem_wb.halt;   
 	
@@ -263,15 +298,29 @@ begin
 
     -- ID 
     halt_is <= '1' when instr = x"0000006F" else '0';
+	
+	-- Pending FP op: in EX about to dispatch (P1), or running in the FPU and not writing this cycle (P2)
+	pending_valid <= '1' when (id_ex.valid = '1' and id_ex.fp_arithmetic = '1') or (fpu_busy = '1' and fpu_wb = '0') else '0';
+	pending_rd    <= id_ex.rd    when id_ex.valid = '1' and id_ex.fp_arithmetic = '1' else fpu_rd_q;
+	pending_fp    <= id_ex.rd_fp when id_ex.valid = '1' and id_ex.fp_arithmetic = '1' else fpu_rd_fp_q;
 
-    -- Stalling in case we load a register and the next instruction uses it as a source operand
+	fpu_stall <= '1' when if_id.valid = '1' and pending_valid = '1' and
+					 (reg_match(pending_rd, pending_fp, rs1, rs1_fp) or reg_match(pending_rd, pending_fp, rs2, rs2_fp)    -- RAW: Read after Write hazard  (dont read the old value)
+					  or (reg_write = '1' and reg_match(pending_rd, pending_fp, rd, rd_fp))                               -- WAW: Write after Write hazard (slow FPU would overwrite newer result)
+					  or fp_arithmetic = '1'                                                                              -- Structural: only one FP operation at a time
+					  or halt_is = '1')                                                                                   -- Halt: program would end before the last write
+				else '0';
+
+	-- Stalling in case we load a register and the next instruction uses it as a source operand
     -- Extended to two cycles to avoid using loaded data during EX in the same cycle it comes out of WB 
-    stall <= '1' when if_id.valid = '1' and
-          ((id_ex.valid  = '1' and id_ex.mem_read  = '1' and (reg_match(id_ex.rd,  id_ex.rd_fp,  rs1, rs1_fp) or reg_match(id_ex.rd,  id_ex.rd_fp,  rs2, rs2_fp)))
-        or (ex_mem.valid = '1' and ex_mem.mem_read = '1' and (reg_match(ex_mem.rd, ex_mem.rd_fp, rs1, rs1_fp) or reg_match(ex_mem.rd, ex_mem.rd_fp, rs2, rs2_fp))))
-         else '0';
-
+	load_stall <= '1' when if_id.valid = '1' and
+				((id_ex.valid  = '1' and id_ex.mem_read  = '1' and (reg_match(id_ex.rd,  id_ex.rd_fp,  rs1, rs1_fp) or reg_match(id_ex.rd,  id_ex.rd_fp,  rs2, rs2_fp)))
+				or (ex_mem.valid = '1' and ex_mem.mem_read = '1' and (reg_match(ex_mem.rd, ex_mem.rd_fp, rs1, rs1_fp) or reg_match(ex_mem.rd, ex_mem.rd_fp, rs2, rs2_fp))))
+				else '0';                
+	stall <= load_stall or fpu_stall;
     imem_en   <= not stall;
+	
+	
 	--Select integer or fp operation
 	rs1_sel_value <= fp_rs1_value when rs1_fp = '1' else rs1_value;
 	rs2_sel_value <= fp_rs2_value when rs2_fp = '1' else rs2_value;
@@ -292,6 +341,11 @@ begin
 	-- Choose between ALU result or FP result
 	ex_result <= fp_res when id_ex.op_fp /= FP_NONE else alu_result;
 	
+	-- Start dispatch for FP arithmetic operations
+	fpu_start <= id_ex.valid and id_ex.fp_arithmetic;
+	
+	
+	
 
     -- Data forwarding: 
 
@@ -308,9 +362,19 @@ begin
                wb_fwd_value  when mem_wb.valid = '1' and mem_wb.reg_write = '1' and reg_match(mem_wb.rd, mem_wb.rd_fp, id_ex.rs2, id_ex.rs2_fp) else
                id_ex.rs2_value;
 
-    -- WB
-    rg_file_en	  <= mem_wb.valid and mem_wb.reg_write and not mem_wb.rd_fp;
-	fp_rg_file_en <= mem_wb.valid and mem_wb.reg_write and mem_wb.rd_fp;
+    
+	-- WB
+	
+    -- FPU writes only when WB is not writing a register
+	fpu_wb <= fpu_done and not (mem_wb.valid and mem_wb.reg_write);
+
+	-- Choose the write back address and data
+	wr_addr <= fpu_rd_q when fpu_wb = '1' else mem_wb.rd;
+	wr_data <= fpu_res  when fpu_wb = '1' else rd_value;
+
+	rg_file_en    <= (mem_wb.valid and mem_wb.reg_write and not mem_wb.rd_fp) or (fpu_wb and not fpu_rd_fp_q);
+	fp_rg_file_en <= (mem_wb.valid and mem_wb.reg_write and mem_wb.rd_fp)     or (fpu_wb and fpu_rd_fp_q);
+	
     with mem_wb.mem_to_reg select rd_value <= mem_wb.alu_res when WB_ALU,
                                               mem_wb.pc_plus_4 when WB_PC,
                                               mem_out when WB_MEM;
@@ -380,7 +444,16 @@ begin
                 
 
                 -- EX to MEM 
-                ex_mem.valid <= id_ex.valid;
+				
+				-- A dispatched FP operation leaves the pipeline as a bubble
+                ex_mem.valid <= id_ex.valid and not id_ex.fp_arithmetic;
+				
+				-- Set rd and rd_fp registers in case of FP arithmetic operation 
+				if fpu_start = '1' then
+					fpu_rd_q 	<= id_ex.rd;
+					fpu_rd_fp_q <= id_ex.rd_fp;
+				end if;
+				
                 ex_mem.pc_plus_4 <= std_logic_vector(unsigned(id_ex.pc) + 4);
                 ex_mem.rd <= id_ex.rd;
 				ex_mem.rd_fp <= id_ex.rd_fp;

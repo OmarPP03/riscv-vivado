@@ -17,6 +17,7 @@ architecture behavioural of tb_cpu_pipeline is
 	signal dbg_rd_addr  : std_logic_vector(4 downto 0);
 	signal dbg_rd_value : std_logic_vector(31 downto 0);
 	signal dbg_rd_fp	: std_logic;
+	signal dbg_fpu_wb   : std_logic;
     signal dbg_finish   : std_logic;
     signal dbg_halt     : std_logic;
 
@@ -52,10 +53,12 @@ begin
 
     -- fp_move_test.mem  = check if mv instruction works for fp operations
     -- fp_short_test.mem = check for fp operations (no arithmetic)
+	
+	-- ooo_test.mem = set of instructions to check in-order issue and out-of-order completion pipeline
 
-    utt : entity work.cpu_pipeline(behavioural) generic map (MEM_FILE => "tb/fp_short_test.mem") port map (clk => clk, reset => reset, dbg_pc => dbg_pc, 
+    utt : entity work.cpu_pipeline(behavioural) generic map (MEM_FILE => "tb/stall_flush_test.mem") port map (clk => clk, reset => reset, dbg_pc => dbg_pc, 
                                                     dbg_instr => dbg_instr, dbg_rd_we => dbg_rd_we, dbg_rd_addr => dbg_rd_addr,
-                                                    dbg_rd_value => dbg_rd_value, dbg_rd_fp => dbg_rd_fp, dbg_finish => dbg_finish, dbg_halt => dbg_halt);
+                                                    dbg_rd_value => dbg_rd_value, dbg_rd_fp => dbg_rd_fp, dbg_fpu_wb => dbg_fpu_wb, dbg_finish => dbg_finish, dbg_halt => dbg_halt);
 
     clk <= not clk after 5 ns when not done;
 
@@ -91,6 +94,9 @@ begin
             if dbg_finish = '1' then
                 retired := retired + 1;
             end if;
+			if dbg_fpu_wb = '1' then
+				retired := retired + 1;
+			end if;
             exit when dbg_halt = '1';
             if clk_cycles > 50000 then
                 report "tb_cpu: program exceeded 10000 clock cycles, PC = " & to_hstring(dbg_pc) severity failure;
@@ -109,7 +115,7 @@ begin
 
         -- full_test.mem asserts
         --assert registers(1) = x"12345678" report "x1 = " & to_hstring(registers(1)) & ", expected 12345678" severity error;
-        -- registers(2) = x"FFFFFFFB" report "x2 = " & to_hstring(registers(2)) & ", expected FFFFFFFB" severity error;
+        --assert registers(2) = x"FFFFFFFB" report "x2 = " & to_hstring(registers(2)) & ", expected FFFFFFFB" severity error;
         --assert registers(3) = x"00000007" report "x3 = " & to_hstring(registers(3)) & ", expected 00000007" severity error;
         --assert registers(4) = x"00000001" report "x4 = " & to_hstring(registers(4)) & ", expected 00000001" severity error;
         --assert registers(5) = x"00000000" report "x5 = " & to_hstring(registers(5)) & ", expected 00000000" severity error;
@@ -240,6 +246,39 @@ begin
         --assert fregisters(12) = x"00000000" report "f12 = " & to_hstring(fregisters(12)) & ", expected 00000000" severity error;
         --assert fregisters(13) = x"80000000" report "f13 = " & to_hstring(fregisters(13)) & ", expected 80000000" severity error;
         --assert fregisters(14) = x"BF800000" report "f14 = " & to_hstring(fregisters(14)) & ", expected BF800000" severity error;
+		
+		-- ooo_test.mem asserts
+		--assert clk_cycles = 71 report "cycles = " & integer'image(clk_cycles) & ", expected 71" severity error;
+		--assert retired = 32 report "retired = " & integer'image(retired) & ", expected 32" severity error;
+		--assert registers(1) = x"00000100" report "x1 = " & to_hstring(registers(1)) & ", expected 00000100" severity error;
+		--assert registers(2) = x"3FC00000" report "x2 = " & to_hstring(registers(2)) & ", expected 3FC00000" severity error;
+		--assert registers(3) = x"40000000" report "x3 = " & to_hstring(registers(3)) & ", expected 40000000" severity error;
+		--assert registers(5) = x"00000001" report "x5 = " & to_hstring(registers(5)) & ", expected 00000001" severity error;
+		--assert registers(6) = x"00000002" report "x6 = " & to_hstring(registers(6)) & ", expected 00000002" severity error;
+		--assert registers(7) = x"00000003" report "x7 = " & to_hstring(registers(7)) & ", expected 00000003" severity error;
+		--assert registers(9) = x"40600000" report "x9 = " & to_hstring(registers(9)) & ", expected 40600000" severity error;
+		--assert registers(10) = x"40400000" report "x10 = " & to_hstring(registers(10)) & ", expected 40400000" severity error;
+		--assert registers(11) = x"40600000" report "x11 = " & to_hstring(registers(11)) & ", expected 40600000" severity error;
+		--assert registers(12) = x"00000001" report "x12 = " & to_hstring(registers(12)) & ", expected 00000001" severity error;
+		--assert registers(13) = x"00000002" report "x13 = " & to_hstring(registers(13)) & ", expected 00000002" severity error;
+		--assert registers(14) = x"00000001" report "x14 = " & to_hstring(registers(14)) & ", expected 00000001" severity error;
+		--assert registers(15) = x"00000001" report "x15 = " & to_hstring(registers(15)) & ", expected 00000001" severity error;
+		--assert registers(16) = x"00000002" report "x16 = " & to_hstring(registers(16)) & ", expected 00000002" severity error;
+		--assert registers(17) = x"00000003" report "x17 = " & to_hstring(registers(17)) & ", expected 00000003" severity error;
+		--assert registers(18) = x"00000004" report "x18 = " & to_hstring(registers(18)) & ", expected 00000004" severity error;
+		--assert registers(19) = x"00000005" report "x19 = " & to_hstring(registers(19)) & ", expected 00000005" severity error;
+		--assert registers(20) = x"00000006" report "x20 = " & to_hstring(registers(20)) & ", expected 00000006" severity error;
+		--assert registers(21) = x"00000007" report "x21 = " & to_hstring(registers(21)) & ", expected 00000007" severity error;
+		--assert registers(22) = x"40800000" report "x22 = " & to_hstring(registers(22)) & ", expected 40800000" severity error;
+		--assert fregisters(1) = x"3FC00000" report "f1 = " & to_hstring(fregisters(1)) & ", expected 3FC00000" severity error;
+		--assert fregisters(2) = x"40000000" report "f2 = " & to_hstring(fregisters(2)) & ", expected 40000000" severity error;
+		--assert fregisters(3) = x"40600000" report "f3 = " & to_hstring(fregisters(3)) & ", expected 40600000" severity error;
+		--assert fregisters(4) = x"40400000" report "f4 = " & to_hstring(fregisters(4)) & ", expected 40400000" severity error;
+		--assert fregisters(5) = x"40400000" report "f5 = " & to_hstring(fregisters(5)) & ", expected 40400000" severity error;
+		--assert fregisters(6) = x"40600000" report "f6 = " & to_hstring(fregisters(6)) & ", expected 40600000" severity error;
+		--assert fregisters(7) = x"40000000" report "f7 = " & to_hstring(fregisters(7)) & ", expected 40000000" severity error;
+		--assert fregisters(8) = x"40800000" report "f8 = " & to_hstring(fregisters(8)) & ", expected 40800000" severity error;
+		--assert fregisters(9) = x"3F000000" report "f9 = " & to_hstring(fregisters(9)) & ", expected 3F000000" severity error;
 
         report "tb_cpu: tests finished.";
         report "tb_cpu: " & integer'image(retired) & " instructions in " & integer'image(clk_cycles) & " cycles, CPI = " & real'image(real(clk_cycles) / real(retired));

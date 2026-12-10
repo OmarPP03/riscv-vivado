@@ -48,7 +48,7 @@ package rv_pkg is
 		S_MEMW     -- Memory/write stage
 	);
 	
-	-- Write a function for stall detection / forwarding to keep code more readable 
+	-- Function for stall detection / forwarding to keep code more readable 
 	function reg_match(rd : std_logic_vector(4 downto 0); rd_fp : std_logic; rs : std_logic_vector(4 downto 0); rs_fp : std_logic) return boolean;
 
     -- Pipeline registers
