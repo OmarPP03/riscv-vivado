@@ -29,9 +29,19 @@ architecture behavioural of fpu is
         end loop;
         return 27;
     end function;
+	
+	-- Priority encoder for MUL: pre-normalizes subnormal operands 
+	function prioencmul(v : unsigned(23 downto 0)) return natural is
+	begin
+		for i in 23 downto 0 loop
+			if v(i) = '1' then return 23 - i; end if;
+		end loop;
+		return 24;
+	end function;
 
     -- Operation state
-    type fpu_state is (F_IDLE, F_ALIGN, F_ADD, F_NORM, F_ROUND, F_DONE);
+    type fpu_state is (F_IDLE, F_ALIGN, F_ADD, F_NORM, F_ROUND, F_DONE,
+					   F_MUL1, F_MUL2);
     signal state : fpu_state;
 
     -- operands latched on start
@@ -52,7 +62,8 @@ architecture behavioural of fpu is
     -- Infra-state registers
     -- Cycle 1 (align)
     signal m_big_q, m_sm_q  : unsigned(26 downto 0);
-    signal e_big_q          : unsigned(7 downto 0) := x"01"; -- avoid bound check failure
+    -- signal e_big_q          : unsigned(7 downto 0) := x"01"; -- avoid bound check failure. Removed after the addition of e_q for F_MUL
+	signal e_q 	   : signed(9 downto 0) := to_signed(1, 10);
     signal sgn_q, eff_sub_q : std_logic;
     -- special cases (cycle 1)
     signal a_nan, b_nan, a_inf, b_inf : std_logic;
@@ -71,6 +82,26 @@ architecture behavioural of fpu is
     signal exp_fin  : unsigned(8 downto 0);
     signal frac_fin : unsigned(22 downto 0);
     signal res_q    : std_logic_vector(31 downto 0);
+	
+	
+	-- Multiplication
+	-- Shared exponent for FADD and FMUL (replaces e_big_q): FMUL can go below 1 or above 255
+	signal mul_sgn : std_logic;
+
+	-- FMUL cycle 1 (combinational)
+	signal a_zero, b_zero : std_logic;
+	signal ha, hb         : std_logic;                -- hidden bits
+	signal ma, mb         : unsigned(23 downto 0);    -- hidden & fraction
+	signal lza, lzb       : natural range 0 to 24;
+	signal mul_e          : signed(9 downto 0);
+	-- FMUL registers and product
+	signal ma_q, mb_q     : unsigned(23 downto 0);
+	signal prod           : unsigned(47 downto 0);
+	-- Denormalization (result exponent < 1)
+	signal dn_amt         : natural range 0 to 31;
+	signal dn_full        : unsigned(27 downto 0);
+	signal dn_sticky      : std_logic;
+	
 
 begin
 
@@ -107,7 +138,12 @@ begin
 
     -- Normalize: limit left shift so that exponent does not go below 1 after addition/subtraction 
     prio <= prioenc(sum_q(26 downto 0));
-    sh <= minimum(prio, to_integer(e_big_q) - 1);
+    sh <= 0 when e_q < 1 else minimum(prio, to_integer(e_q) - 1);
+	
+	-- Denormalization: if the exponent is < 1, shift right by (1 - e) and set the exponent to 1
+	dn_amt    <= minimum(1 - to_integer(e_q), 31) when e_q < 1 else 0;
+	dn_full   <= shift_right(sum_q, dn_amt);
+	dn_sticky <= '1' when shift_left(dn_full, dn_amt) /= sum_q else '0';
 
     -- Round: round to nearest, ties to even
     round_up <= norm_m(2) and (norm_m(1) or norm_m(0) or norm_m(3));
@@ -116,6 +152,25 @@ begin
                 norm_e     when mant(23) = '1' else
                 (others => '0');   -- subnormal
     frac_fin <= mant(23 downto 1) when mant(24) = '1' else mant(22 downto 0);
+	
+	
+	-- FMUL1: unpacking
+	mul_sgn <= a_q(31) xor b_q(31);
+	a_zero <= '1' when unsigned(a_q(30 downto 0)) = 0 else '0';
+	b_zero <= '1' when unsigned(b_q(30 downto 0)) = 0 else '0';
+	ha     <= '0' when a_q(30 downto 23) = x"00" else '1';
+	hb     <= '0' when b_q(30 downto 23) = x"00" else '1';
+	ma     <= unsigned(ha & a_q(22 downto 0));
+	mb     <= unsigned(hb & b_q(22 downto 0));
+	lza    <= prioencmul(ma);
+	lzb    <= prioencmul(mb);
+	
+	-- FMUL2: multiply
+	-- exponent of the product: (ea - lza) + (eb - lzb) - bias, subnormal exponent counts as 1
+	mul_e  <= to_signed(maximum(to_integer(unsigned(a_q(30 downto 23))), 1) - lza
+					  + maximum(to_integer(unsigned(b_q(30 downto 23))), 1) - lzb - 127, 10);
+
+	prod   <= ma_q * mb_q;                            -- 24 x 24 = 48 bits
 
 
     -- Assign state signals concurrently 
@@ -134,13 +189,13 @@ begin
                             a_q   <= a;
                             b_q   <= b;
                             sub_q <= '1' when op = FP_SUB else '0';
-                            state <= F_ALIGN; 
+                            if op = FP_MUL then state <= F_MUL1; else state <= F_ALIGN; end if; -- if operation is multiplication 
                         end if;
                         
                     when F_ALIGN => 
                         m_big_q   <= m_big;
                         m_sm_q    <= m_sm_sh(26 downto 1) & (m_sm_sh(0) or sticky);
-                        e_big_q   <= e_big;
+                        e_q		  <= signed(resize(e_big, 10));
                         sgn_q     <= sgn_big;
                         eff_sub_q <= sgn_big xor sgn_sm;
                         special_q <= a_nan or b_nan or a_inf or b_inf;
@@ -160,15 +215,18 @@ begin
                         state <= F_NORM;
 
                     when F_NORM =>
-                        if sum_q(27) = '1' then  -- carry: shift right
-                            norm_m <= sum_q(27 downto 2) & (sum_q(1) or sum_q(0));
-                            norm_e <= ('0' & e_big_q) + 1;
-                        else                     -- shift left by sh
-                            norm_m <= shift_left(sum_q(26 downto 0), sh);
-                            norm_e <= ('0' & e_big_q) - sh;
-                        end if;
-                        zero_q <= '1' when sum_q = 0 else '0';
-                        state  <= F_ROUND;
+                        if e_q < 1 then                                    -- FMUL underflow: subnormal result
+							norm_m <= dn_full(26 downto 1) & (dn_full(0) or dn_sticky);
+							norm_e <= to_unsigned(1, 9);
+						elsif sum_q(27) = '1' then                         -- carry: shift right
+							norm_m <= sum_q(27 downto 2) & (sum_q(1) or sum_q(0));
+							norm_e <= unsigned(e_q(8 downto 0)) + 1;
+						else                                               -- shift left by sh
+							norm_m <= shift_left(sum_q(26 downto 0), sh);
+							norm_e <= unsigned(e_q(8 downto 0)) - sh;
+						end if;
+						zero_q <= '1' when sum_q = 0 else '0';
+						state  <= F_ROUND;
 
                     when F_ROUND =>
                         if special_q = '1' then
@@ -181,6 +239,29 @@ begin
                             res_q <= sgn_q & std_logic_vector(exp_fin(7 downto 0)) & std_logic_vector(frac_fin);
                         end if;
                         state <= F_DONE;
+						
+						
+					when F_MUL1 =>
+						ma_q      <= shift_left(ma, lza);                  -- leading 1 back to bit 23
+						mb_q      <= shift_left(mb, lzb);
+						e_q       <= mul_e;
+						sgn_q     <= mul_sgn;
+						eff_sub_q <= '0';
+						special_q <= a_nan or b_nan or a_inf or b_inf or a_zero or b_zero;
+						if a_nan = '1' or b_nan = '1' or (a_inf = '1' and b_zero = '1') or (b_inf = '1' and a_zero = '1') then
+							special_res_q <= x"7FC00000";                              -- NaN, or inf * 0
+						elsif a_inf = '1' or b_inf = '1' then
+							special_res_q <= mul_sgn & x"FF" & (22 downto 0 => '0');   -- inf
+						else
+							special_res_q <= mul_sgn & (30 downto 0 => '0');           -- a zero operand: signed zero
+						end if;
+						state <= F_MUL2;
+
+					when F_MUL2 =>
+						-- product has 46 fractional bits: bit 47 = carry, bit 46 = hidden, the rest of the low bits become sticky
+						sum_q <= prod(47 downto 21) & (or prod(20 downto 0));
+						state <= F_NORM;
+						
 
                     when F_DONE =>
                         if ack = '1' then
