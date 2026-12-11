@@ -1,0 +1,44 @@
+000  08000093  addi  1, 0, 128    x1 = 0x80 (base address)
+004  01100113  addi  2, 0, 17     x2 = 0x11
+008  0020A023  sw    2, 1, 0      mem[0x80] = 0x11
+00C  08400193  addi  3, 0, 132    x3 = 0x84
+010  0030A223  sw    3, 1, 4      mem[0x84] = 0x84 (a pointer)
+014  0000A203  lw    4, 1, 0      x4 = 0x11
+018  004202B3  add   5, 4, 4      LOAD-USE on rs1 and rs2 -> 1 stall; x5 = 0x22
+01C  0040A303  lw    6, 1, 4      x6 = 0x84
+020  00032383  lw    7, 6, 0      LOAD-USE as address -> 1 stall; x7 = mem[0x84] = 0x84
+024  0000A403  lw    8, 1, 0      x8 = 0x11
+028  0080A423  sw    8, 1, 8      LOAD-USE as store data -> 1 stall; mem[0x88] = 0x11
+02C  0080A483  lw    9, 1, 8      x9 = 0x11
+030  0000A503  lw    10, 1, 0     x10 = 0x11
+034  00A485B3  add   11, 9, 10    LOAD-USE on rs2 (x10), WB forward on rs1 (x9) -> 1 stall; x11 = 0x22
+038  0000A603  lw    12, 1, 0     x12 = 0x11
+03C  00100693  addi  13, 0, 1     independent -> no stall; x13 = 1
+040  00D60733  add   14, 12, 13   load 2 instructions back: WB forward, no stall; x14 = 0x12
+044  0000A003  lw    0, 1, 0      load into x0
+048  000007B3  add   15, 0, 0     reads x0: no stall; x15 = 0
+04C  0000A803  lw    16, 1, 0     x16 = 0x11
+050  00280663  beq   16, 2, 12    LOAD-USE in the comparator -> 1 stall; taken, skips 2
+054  00000013  addi  0, 0, 0      nop (branch shadow)
+058  00000013  addi  0, 0, 0      nop (branch shadow)
+05C  00100893  addi  17, 0, 1     x17 = 1 (branch target)
+060  0000006F  jal   0, 0         halt
+sequential instructions (incl. halt): 23
+pipeline, before flush is added: 25 completed (2 shadow NOPs), 5 stalls -> 34 cycles
+x1  = 00000080
+x2  = 00000011
+x3  = 00000084
+x4  = 00000011
+x5  = 00000022
+x6  = 00000084
+x7  = 00000084
+x8  = 00000011
+x9  = 00000011
+x10 = 00000011
+x11 = 00000022
+x12 = 00000011
+x13 = 00000001
+x14 = 00000012
+x15 = 00000000
+x16 = 00000011
+x17 = 00000001

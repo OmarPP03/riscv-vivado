@@ -1,0 +1,65 @@
+000  10000093  addi      1, 0, 256   x1 = 0x100 (data base)
+004  3F800137  lui       2, 260096   x2 = 1.0
+008  F00100D3  fmv.w.x   1, 2        f1 = 1.0
+00C  C00001B7  lui       3, 786432   x3 = -2.0
+010  F0018153  fmv.w.x   2, 3        f2 = -2.0
+014  202081D3  fsgnj.s   3, 1, 2     f2 fwd MEM, f1 fwd WB: f3 = |1.0| with sign of -2.0 = -1.0
+018  20319253  fsgnjn.s  4, 3, 3     fneg.s, f3 fwd MEM: f4 = 1.0
+01C  202122D3  fsgnjx.s  5, 2, 2     fabs.s: f5 = 2.0
+020  28208353  fmin.s    6, 1, 2     f6 = -2.0
+024  282093D3  fmax.s    7, 1, 2     f7 = 1.0
+028  A0111253  flt.s     4, 2, 1     -2.0 < 1.0: x4 = 1 (integer destination)
+02C  A03082D3  fle.s     5, 1, 3     1.0 <= -1.0: x5 = 0
+030  A040A353  feq.s     6, 1, 4     1.0 == 1.0: x6 = 1
+034  00030463  beq       6, 0, 8     x6 forwarded from MEM into the comparator: NOT taken
+038  01100393  addi      7, 0, 17    executed: x7 = 0x11
+03C  00021463  bne       4, 0, 8     x4 = 1: TAKEN, skips next
+040  02200393  addi      7, 0, 34    skipped (flushed)
+044  7F800437  lui       8, 522240   x8 = 0x7F800000
+048  00140413  addi      8, 8, 1     x8 = 0x7F800001 (signalling NaN)
+04C  0080A223  sw        8, 1, 4     x8 fwd MEM as store data: mem[0x104] = NaN
+050  0040A407  flw       8, 1, 4     f8 = NaN (0x7F800001)
+054  A08424D3  feq.s     9, 8, 8     FP LOAD-USE -> 2 stalls; NaN == NaN is false: x9 = 0
+058  281404D3  fmin.s    9, 8, 1     one NaN: returns the other: f9 = 1.0
+05C  28841553  fmax.s    10, 8, 8    both NaN: canonical NaN: f10 = 0x7FC00000
+060  80000537  lui       10, 524288  x10 = 0x80000000 (-0.0)
+064  F00505D3  fmv.w.x   11, 10      f11 = -0.0
+068  F0000653  fmv.w.x   12, 0       f12 = +0.0 (from x0)
+06C  28B606D3  fmin.s    13, 12, 11  fmin(+0, -0) = -0: f13 = 0x80000000
+070  A0C5A5D3  feq.s     11, 11, 12  -0 == +0: x11 = 1
+074  A0C59653  flt.s     12, 11, 12  -0 < +0 is false: x12 = 0
+078  20B08753  fsgnj.s   14, 1, 11   sign taken from -0: f14 = -1.0
+07C  00D0A427  fsw       13, 1, 8    mem[0x108] = -0.0
+080  0080A683  lw        13, 1, 8    x13 = 0x80000000
+084  E0070753  fmv.x.w   14, 14      x14 = 0xBF800000
+088  0000006F  halt                  jal x0, 0
+
+retired: 34 (incl. halt), stall cycles: 2, taken branches: 1, expected cycles: 42
+x1  = 00000100
+x2  = 3F800000
+x3  = C0000000
+x4  = 00000001
+x5  = 00000000
+x6  = 00000001
+x7  = 00000011
+x8  = 7F800001
+x9  = 00000000
+x10 = 80000000
+x11 = 00000001
+x12 = 00000000
+x13 = 80000000
+x14 = BF800000
+f1  = 3F800000
+f2  = C0000000
+f3  = BF800000
+f4  = 3F800000
+f5  = 40000000
+f6  = C0000000
+f7  = 3F800000
+f8  = 7F800001
+f9  = 3F800000
+f10 = 7FC00000
+f11 = 80000000
+f12 = 00000000
+f13 = 80000000
+f14 = BF800000

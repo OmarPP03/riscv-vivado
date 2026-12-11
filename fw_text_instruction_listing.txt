@@ -1,0 +1,50 @@
+000  00500093  addi   1, 0, 5        x1 = 5
+004  00108133  add    2, 1, 1        MEM->EX on rs1 and rs2: x2 = 10
+008  401101B3  sub    3, 2, 1        MEM->EX rs1 (x2), WB->EX rs2 (x1): x3 = 5
+00C  00100213  addi   4, 0, 1        x4 = 1
+010  00200213  addi   4, 0, 2        x4 = 2 (same rd twice)
+014  000202B3  add    5, 4, 0        priority: newest value (MEM) wins: x5 = 2
+018  00700313  addi   6, 0, 7        x6 = 7
+01C  00000013  addi   0, 0, 0        nop
+020  000303B3  add    7, 6, 0        WB->EX: x7 = 7
+024  00300413  addi   8, 0, 3        x8 = 3
+028  00000013  addi   0, 0, 0        nop
+02C  00000013  addi   0, 0, 0        nop
+030  000404B3  add    9, 8, 0        regfile bypass (WB->ID): x9 = 3
+034  04000513  addi   10, 0, 64      x10 = 0x40 (address)
+038  05500593  addi   11, 0, 85      x11 = 0x55
+03C  00B52023  sw     11, 10, 0      store data forwarded from MEM, address from WB: mem[0x40] = 0x55
+040  00052603  lw     12, 10, 0      x12 = 0x55
+044  00000013  addi   0, 0, 0        nop (no load-use stall yet)
+048  001606B3  add    13, 12, 1      load data forwarded from WB: x13 = 0x5A
+04C  00900713  addi   14, 0, 9       x14 = 9
+050  00900793  addi   15, 0, 9       x15 = 9
+054  00F70663  beq    14, 15, 12     comparator operands forwarded (MEM, WB): taken, skip 2
+058  00000013  addi   0, 0, 0        nop (branch shadow)
+05C  00000013  addi   0, 0, 0        nop (branch shadow)
+060  00100813  addi   16, 0, 1       x16 = 1 (branch target)
+064  123458B7  lui    17, 74565      x17 = 0x12345000
+068  67888893  addi   17, 17, 1656   lui result forwarded: x17 = 0x12345678
+06C  00000917  auipc  18, 0          x18 = PC of this instruction
+070  00490913  addi   18, 18, 4      auipc result forwarded: x18 = PC + 4
+074  0000006F  jal    0, 0           halt
+executed instructions (sequential, incl. halt): 28
+x1  = 00000005
+x2  = 0000000A
+x3  = 00000005
+x4  = 00000002
+x5  = 00000002
+x6  = 00000007
+x7  = 00000007
+x8  = 00000003
+x9  = 00000003
+x10 = 00000040
+x11 = 00000055
+x12 = 00000055
+x13 = 0000005A
+x14 = 00000009
+x15 = 00000009
+x16 = 00000001
+x17 = 12345678
+x18 = 00000070
+ 

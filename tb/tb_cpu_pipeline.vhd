@@ -56,7 +56,7 @@ begin
 	
 	-- ooo_test.mem = set of instructions to check in-order issue and out-of-order completion pipeline
 
-    utt : entity work.cpu_pipeline(behavioural) generic map (MEM_FILE => "tb/stall_flush_test.mem") port map (clk => clk, reset => reset, dbg_pc => dbg_pc, 
+    utt : entity work.cpu_pipeline(behavioural) generic map (MEM_FILE => "tb/ooo_test.mem") port map (clk => clk, reset => reset, dbg_pc => dbg_pc, 
                                                     dbg_instr => dbg_instr, dbg_rd_we => dbg_rd_we, dbg_rd_addr => dbg_rd_addr,
                                                     dbg_rd_value => dbg_rd_value, dbg_rd_fp => dbg_rd_fp, dbg_fpu_wb => dbg_fpu_wb, dbg_finish => dbg_finish, dbg_halt => dbg_halt);
 

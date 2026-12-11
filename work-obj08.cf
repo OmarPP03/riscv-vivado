@@ -1,61 +1,61 @@
 v 4
-file . "tb/tb_d_mem.vhd" "9f079ddb6deff933a0102344520b6796a3fc870a" "20261129110934.649":
-  entity tb_data_memory at 1( 0) + 0 on 101;
-  architecture behavioural of tb_data_memory at 8( 130) + 0 on 102;
-file . "src/rv_pkg.vhd" "6d5e3109e1167a06a521b0bea5fde73c7bf1440e" "20261210151127.650":
-  package rv_pkg at 1( 0) + 0 on 1181 body;
-  package body rv_pkg at 139( 4168) + 0 on 1182;
-file . "src/alu.vhd" "f985383dd7e089ca20efb224d41dae7e63bf707c" "20261210151127.654":
-  entity alu at 1( 0) + 0 on 1183;
-  architecture behavioural of alu at 18( 518) + 0 on 1184;
-file . "src/reg_file.vhd" "8157cf7e9e7f33399c9fe7faac8827af35db5ef7" "20261210151127.656":
-  entity register_file at 1( 0) + 0 on 1185;
-  architecture behavioural of register_file at 18( 774) + 0 on 1186;
-file . "src/imm_gen.vhd" "d6f8d180d486f432dd55498353c59db8eea88a9d" "20261210151127.657":
-  entity immediate_generator at 1( 0) + 0 on 1187;
-  architecture behavioural of immediate_generator at 16( 409) + 0 on 1188;
-file . "src/control_unit.vhd" "c0158706edf4275787f71b7394a7899c34b18411" "20261210151127.659":
-  entity control_unit at 1( 0) + 0 on 1189;
-  architecture behavioural of control_unit at 44( 1557) + 0 on 1190;
-file . "src/comparator.vhd" "d26b0c3d818fa312dd3e6afbdfe9e758b2723c60" "20261210151127.661":
-  entity comparator at 1( 0) + 0 on 1191;
-  architecture behavioural of comparator at 19( 395) + 0 on 1192;
-file . "src/i_mem.vhd" "9a6cbdd6583854351056efbfef24cc9ce6bdc8f9" "20261210151127.662":
-  entity instruction_memory at 1( 0) + 0 on 1193;
-  architecture behavioural of instruction_memory at 22( 531) + 0 on 1194;
-file . "src/d_mem.vhd" "ec6404b8ef5051ac7bd6a03375aafdecda925084" "20261210151127.663":
-  entity data_memory at 1( 0) + 0 on 1195;
-  architecture behavioural of data_memory at 23( 581) + 0 on 1196;
-file . "src/state_machine.vhd" "7108f6f274960ce940993ffb3e0fb2459567008f" "20261210151127.664":
-  entity state_machine at 1( 0) + 0 on 1197;
-  architecture behavioural of state_machine at 25( 644) + 0 on 1198;
-file . "src/cpu.vhd" "a9d125a89f03012bad20a7b377779a95aa490b93" "20261210151127.673":
-  entity cpu at 1( 0) + 0 on 1203;
-  architecture behavioural of cpu at 28( 531) + 0 on 1204;
-file . "tb/tb_cpu.vhd" "83df8c4844ce2da60caceee23f3c2e0c75733310" "20261129114728.116":
-  entity tb_cpu at 1( 0) + 0 on 126;
-  architecture behavioural of tb_cpu at 9( 141) + 0 on 127;
-file . "tb/tb_i_mem.vhd" "e3a8a966365d99322befc53a741b3596a0fe3c20" "20261129110317.404":
-  entity tb_instruction_memory at 1( 0) + 0 on 97;
-  architecture behavioural of tb_instruction_memory at 9( 171) + 0 on 98;
-file . "tb/tb_reg_file.vhd" "f60d295acb3618dc16aa131ae16bc8b42a87662c" "20261202101810.263":
-  entity tb_reg_file at 1( 0) + 0 on 521;
-  architecture behavioural of tb_reg_file at 8( 123) + 0 on 522;
-file . "src/cpu_pipeline.vhd" "cac648f3cf6bb870ce50ae25594cfabbd411059b" "20261210151127.675":
-  entity cpu_pipeline at 1( 0) + 0 on 1205;
-  architecture behavioural of cpu_pipeline at 32( 787) + 0 on 1206;
-file . "tb/tb_cpu_pipeline.vhd" "037fe0f3de0409fb8979adc393b41f8d65e28b08" "20261210151127.677":
-  entity tb_cpu_pipeline at 1( 0) + 0 on 1207;
-  architecture behavioural of tb_cpu_pipeline at 9( 159) + 0 on 1208;
-file . "src/fp_unit.vhd" "9c28ce81c00801da354635f93e9dc9c4ffbaee75" "20261210151127.666":
-  entity fp_unit at 1( 0) + 0 on 1199;
-  architecture behavioural of fp_unit at 18( 449) + 0 on 1200;
+file . "tb/tb_fpu.vhd" "d4594f189ab726f957ca750dcceedc51c3696496" "20261211134812.351":
+  entity tb_fpu at 1( 0) + 0 on 1219;
+  architecture behavioural of tb_fpu at 13( 335) + 0 on 1220;
+file . "src/fpu.vhd" "b16a54e471cf64af3c414dcef8dd99ae10954888" "20261211135512.001":
+  entity fpu at 1( 0) + 0 on 1269;
+  architecture behavioural of fpu at 27( 880) + 0 on 1270;
 file . "tb/tb_fp_unit.vhd" "1faabddce3835dc442a8c54ce37c300ed342ecfb" "20261206161613.096":
   entity tb_fp_unit at 1( 0) + 0 on 719;
   architecture behavioural of tb_fp_unit at 9( 144) + 0 on 720;
-file . "src/fpu.vhd" "1639f455f85d5b74ea9b00d0e30caef0f50ffdc3" "20261210151127.670":
-  entity fpu at 1( 0) + 0 on 1201;
-  architecture behavioural of fpu at 27( 880) + 0 on 1202;
-file . "tb/tb_fpu.vhd" "3ecb099027b11263431833e1767557ce498ce0cd" "20261210105101.307":
-  entity tb_fpu at 1( 0) + 0 on 899;
-  architecture behavioural of tb_fpu at 13( 335) + 0 on 900;
+file . "src/fp_unit.vhd" "9c28ce81c00801da354635f93e9dc9c4ffbaee75" "20261211135511.994":
+  entity fp_unit at 1( 0) + 0 on 1267;
+  architecture behavioural of fp_unit at 18( 449) + 0 on 1268;
+file . "tb/tb_cpu_pipeline.vhd" "dc2c6b128a21508087d42581e7970586e101362a" "20261211135512.018":
+  entity tb_cpu_pipeline at 1( 0) + 0 on 1275;
+  architecture behavioural of tb_cpu_pipeline at 9( 159) + 0 on 1276;
+file . "src/cpu_pipeline.vhd" "cac648f3cf6bb870ce50ae25594cfabbd411059b" "20261211135512.013":
+  entity cpu_pipeline at 1( 0) + 0 on 1273;
+  architecture behavioural of cpu_pipeline at 32( 787) + 0 on 1274;
+file . "tb/tb_reg_file.vhd" "f60d295acb3618dc16aa131ae16bc8b42a87662c" "20261202101810.263":
+  entity tb_reg_file at 1( 0) + 0 on 521;
+  architecture behavioural of tb_reg_file at 8( 123) + 0 on 522;
+file . "tb/tb_i_mem.vhd" "e3a8a966365d99322befc53a741b3596a0fe3c20" "20261129110317.404":
+  entity tb_instruction_memory at 1( 0) + 0 on 97;
+  architecture behavioural of tb_instruction_memory at 9( 171) + 0 on 98;
+file . "tb/tb_cpu.vhd" "83df8c4844ce2da60caceee23f3c2e0c75733310" "20261129114728.116":
+  entity tb_cpu at 1( 0) + 0 on 126;
+  architecture behavioural of tb_cpu at 9( 141) + 0 on 127;
+file . "src/cpu.vhd" "a9d125a89f03012bad20a7b377779a95aa490b93" "20261211135512.007":
+  entity cpu at 1( 0) + 0 on 1271;
+  architecture behavioural of cpu at 28( 531) + 0 on 1272;
+file . "src/state_machine.vhd" "7108f6f274960ce940993ffb3e0fb2459567008f" "20261211135511.988":
+  entity state_machine at 1( 0) + 0 on 1265;
+  architecture behavioural of state_machine at 25( 644) + 0 on 1266;
+file . "src/d_mem.vhd" "ec6404b8ef5051ac7bd6a03375aafdecda925084" "20261211135511.984":
+  entity data_memory at 1( 0) + 0 on 1263;
+  architecture behavioural of data_memory at 23( 581) + 0 on 1264;
+file . "src/i_mem.vhd" "9a6cbdd6583854351056efbfef24cc9ce6bdc8f9" "20261211135511.980":
+  entity instruction_memory at 1( 0) + 0 on 1261;
+  architecture behavioural of instruction_memory at 22( 531) + 0 on 1262;
+file . "src/comparator.vhd" "d26b0c3d818fa312dd3e6afbdfe9e758b2723c60" "20261211135511.976":
+  entity comparator at 1( 0) + 0 on 1259;
+  architecture behavioural of comparator at 19( 395) + 0 on 1260;
+file . "src/control_unit.vhd" "c0158706edf4275787f71b7394a7899c34b18411" "20261211135511.971":
+  entity control_unit at 1( 0) + 0 on 1257;
+  architecture behavioural of control_unit at 44( 1557) + 0 on 1258;
+file . "src/imm_gen.vhd" "d6f8d180d486f432dd55498353c59db8eea88a9d" "20261211135511.967":
+  entity immediate_generator at 1( 0) + 0 on 1255;
+  architecture behavioural of immediate_generator at 16( 409) + 0 on 1256;
+file . "src/reg_file.vhd" "8157cf7e9e7f33399c9fe7faac8827af35db5ef7" "20261211135511.964":
+  entity register_file at 1( 0) + 0 on 1253;
+  architecture behavioural of register_file at 18( 774) + 0 on 1254;
+file . "src/alu.vhd" "f985383dd7e089ca20efb224d41dae7e63bf707c" "20261211135511.959":
+  entity alu at 1( 0) + 0 on 1251;
+  architecture behavioural of alu at 18( 518) + 0 on 1252;
+file . "src/rv_pkg.vhd" "6d5e3109e1167a06a521b0bea5fde73c7bf1440e" "20261211135511.952":
+  package rv_pkg at 1( 0) + 0 on 1249 body;
+  package body rv_pkg at 139( 4168) + 0 on 1250;
+file . "tb/tb_d_mem.vhd" "9f079ddb6deff933a0102344520b6796a3fc870a" "20261129110934.649":
+  entity tb_data_memory at 1( 0) + 0 on 101;
+  architecture behavioural of tb_data_memory at 8( 130) + 0 on 102;

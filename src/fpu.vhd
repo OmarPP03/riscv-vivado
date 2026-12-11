@@ -55,7 +55,7 @@ architecture behavioural of fpu is
 
 
     -- Operation state
-    type fpu_state is (F_IDLE, F_ALIGN, F_ADD, F_NORM, F_ROUND, F_DONE,  -- Default states for all operations + ADD/SUB
+    type fpu_state is (F_IDLE, F_SWAP, F_ALIGN, F_ADD, F_NORM, F_ROUND, F_DONE,  -- Default states for all operations + ADD/SUB
 					   F_MUL1, F_MUL2,									 -- MUL states
 					   F_ITOF, F_FTOI1, F_FTOI2);						 -- Conversion states
     signal state : fpu_state;
@@ -81,23 +81,29 @@ architecture behavioural of fpu is
 	
 
     -- Infra-state registers
-    -- Cycle 1 (align)
+
+	-- VIVADO UPDATE: split align in two phases -> SWAP does comparison, swap and diff, and save to register. ALIGN uses those values to shift and check sticky bit. 
+	-- Cycle 1 (swap)
+	signal m_big_s, m_sm_s : unsigned(26 downto 0);
+	signal e_big_s, diff_s : unsigned(7 downto 0);
+	signal sgn_big_s, sgn_sm_s : std_logic;
+    -- Cycle 2 (align)
     signal m_big_q, m_sm_q  : unsigned(26 downto 0);
     -- signal e_big_q          : unsigned(7 downto 0) := x"01"; -- avoid bound check failure. Removed after the addition of e_q for F_MUL
 	signal e_q 	   : signed(9 downto 0) := to_signed(1, 10);
     signal sgn_q, eff_sub_q : std_logic;
-    -- special cases (cycle 1)
+    -- special cases (cycle 2)
     signal a_nan, b_nan, a_inf, b_inf : std_logic;
     signal special_q                  : std_logic;
     signal special_res_q              : std_logic_vector(31 downto 0);
-    -- Cycle 2 (add, sub)
+    -- Cycle 3 (add, sub)
     signal sum_q            : unsigned(27 downto 0);   -- one extra bit for the carry
-    -- cycle 3 (normalize)
+    -- cycle 4 (normalize)
     signal prio, sh   : natural range 0 to 27;
     signal norm_m   : unsigned(26 downto 0);
     signal norm_e   : unsigned(8 downto 0);
     signal zero_q   : std_logic;
-    -- cycle 4 (round)
+    -- cycle 5 (round)
     signal round_up : std_logic;
     signal mant     : unsigned(24 downto 0);
     signal exp_fin  : unsigned(8 downto 0);
@@ -119,10 +125,10 @@ architecture behavioural of fpu is
 	signal ma_q, mb_q     : unsigned(23 downto 0);
 	signal prod           : unsigned(47 downto 0);
 	-- Denormalization (result exponent < 1)
-	signal dn_amt         : natural range 0 to 31;
 	signal dn_full        : unsigned(27 downto 0);
 	signal dn_sticky      : std_logic;
-	
+	-- VIVADO UPDATE: latch shift amount to compute it 1 cycle early
+	signal dn_amt_q       : natural range 0 to 31 := 0;
 	
 	-- Conversion
 	-- int to float
@@ -169,18 +175,17 @@ begin
 
     -- Alignment: only the small operand is shifted
     diff       <= e_big - e_sm;
-    m_sm_sh <= shift_right(m_sm, to_integer(diff));
+    m_sm_sh <= shift_right(m_sm_s, to_integer(diff_s));
     -- sticky bit (OR of all discarded bits)
-    sticky  <= '1' when shift_left(m_sm_sh, to_integer(diff)) /= m_sm else '0';
+    sticky  <= '1' when shift_left(m_sm_sh, to_integer(diff_s)) /= m_sm_s else '0';
 
     -- Normalize: limit left shift so that exponent does not go below 1 after addition/subtraction 
     prio <= prioenc(sum_q(26 downto 0));
     sh <= 0 when e_q < 1 else minimum(prio, to_integer(e_q) - 1);
 	
 	-- Denormalization: if the exponent is < 1, shift right by (1 - e) and set the exponent to 1
-	dn_amt    <= minimum(1 - to_integer(e_q), 31) when e_q < 1 else 0;
-	dn_full   <= shift_right(sum_q, dn_amt);
-	dn_sticky <= '1' when shift_left(dn_full, dn_amt) /= sum_q else '0';
+	dn_full   <= shift_right(sum_q, dn_amt_q);
+	dn_sticky <= '1' when shift_left(dn_full, dn_amt_q) /= sum_q else '0';
 
     -- Round: round to nearest, ties to even
     round_up <= norm_m(2) and (norm_m(1) or norm_m(0) or norm_m(3));
@@ -246,23 +251,29 @@ begin
 								when FP_MUL                  => state <= F_MUL1;
 								when FP_CVT_SW | FP_CVT_SWU  => state <= F_ITOF;
 								when FP_CVT_WS | FP_CVT_WUS  => state <= F_FTOI1;
-								when others                  => state <= F_ALIGN;
+								when others                  => state <= F_SWAP;
 							end case;
                         end if;
+
+					when F_SWAP =>
+						m_big_s   <= m_big;    m_sm_s   <= m_sm;
+						e_big_s   <= e_big;    diff_s   <= diff;
+						sgn_big_s <= sgn_big;  sgn_sm_s <= sgn_sm;
+						special_q <= a_nan or b_nan or a_inf or b_inf;
+						if a_nan = '1' or b_nan = '1' or (a_inf = '1' and b_inf = '1' and (sgn_big xor sgn_sm) = '1') then
+							special_res_q <= x"7FC00000";                                  -- NaN, or inf - inf
+						else
+							special_res_q <= sgn_big & x"FF" & (22 downto 0 => '0');       -- inf is always "big"
+						end if;
+						state <= F_ALIGN;
                         
                     when F_ALIGN => 
-                        m_big_q   <= m_big;
-                        m_sm_q    <= m_sm_sh(26 downto 1) & (m_sm_sh(0) or sticky);
-                        e_q		  <= signed(resize(e_big, 10));
-                        sgn_q     <= sgn_big;
-                        eff_sub_q <= sgn_big xor sgn_sm;
-                        special_q <= a_nan or b_nan or a_inf or b_inf;
-                        if a_nan = '1' or b_nan = '1' or (a_inf = '1' and b_inf = '1' and (sgn_big xor sgn_sm) = '1') then
-                            special_res_q <= x"7FC00000";  -- NaN, or inf - inf
-                        else
-                            special_res_q <= sgn_big & x"FF" & (22 downto 0 => '0');   -- inf is always "big"
-                        end if;
-                        state     <= F_ADD;
+                        m_big_q   <= m_big_s;
+						m_sm_q    <= m_sm_sh(26 downto 1) & (m_sm_sh(0) or sticky);
+						e_q       <= signed(resize(e_big_s, 10));
+						sgn_q     <= sgn_big_s;
+						eff_sub_q <= sgn_big_s xor sgn_sm_s;
+						state     <= F_ADD;
 
                     when F_ADD =>
                         if eff_sub_q = '1' then
@@ -318,6 +329,7 @@ begin
 					when F_MUL2 =>
 						-- product has 46 fractional bits: bit 47 = carry, bit 46 = hidden, the rest of the low bits become sticky
 						sum_q <= prod(47 downto 21) & (or prod(20 downto 0));
+						dn_amt_q <= minimum(1 - to_integer(e_q), 31) when e_q < 1 else 0;
 						state <= F_NORM;
 						
 						

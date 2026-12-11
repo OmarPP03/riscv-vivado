@@ -7,7 +7,7 @@ use work.rv_pkg.all;
 -- Expected results computed with numpy float32 (IEEE 754, round to nearest even, canonical NaN)
 
 entity tb_fpu is
-	generic (VEC_FILE : string := "tb/fadd_vectors.txt");
+	generic (VEC_FILE : string := "tb/fcvt_vectors.txt");
 end entity;
 
 architecture behavioural of tb_fpu is
