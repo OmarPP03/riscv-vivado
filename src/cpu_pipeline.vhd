@@ -23,7 +23,16 @@ entity cpu_pipeline is
 		dbg_rd_addr  : out std_logic_vector(4 downto 0);
 		dbg_rd_value : out std_logic_vector(31 downto 0);
 		dbg_rd_fp    : out std_logic;
-		dbg_fpu_wb   : out std_logic
+		dbg_fpu_wb   : out std_logic;
+
+		-- I/O ports for Nexys DDR4
+		leds      : out std_logic_vector(15 downto 0);
+		seg_value : out std_logic_vector(31 downto 0);
+		sw        : in  std_logic_vector(15 downto 0);
+		btn       : in  std_logic_vector(4 downto 0);
+		tx_start  : out std_logic;
+		tx_data   : out std_logic_vector(7 downto 0);
+		tx_busy   : in  std_logic
 	
 	);
 
@@ -146,6 +155,12 @@ architecture behavioural of cpu_pipeline is
 	signal rd_value     : std_logic_vector(31 downto 0);
     signal dmem_we      : std_logic;
     signal wb_fwd_value : std_logic_vector(31 downto 0);
+
+	-- Memory mapped I/O signals
+	signal io_sel 	 : std_logic;
+	signal io_we  	 : std_logic;
+	signal io_rdata  : std_logic_vector(31 downto 0);
+	signal load_data : std_logic_vector(31 downto 0);
 	
 begin 
 
@@ -270,6 +285,23 @@ begin
 			funct3   => ex_mem.funct3,
 			dout     => mem_out
 		);
+	
+	io_unit : entity work.mmio(behavioural)
+		port map(
+			clk       => clk,
+			reset     => reset,
+			we        => io_we,
+			addr      => ex_mem.alu_res(4 downto 2),
+			wdata     => ex_mem.rs2_value,
+			rdata     => io_rdata,
+			leds      => leds,
+			seg_value => seg_value,
+			sw        => sw,
+			btn       => btn,
+			tx_start  => tx_start,
+			tx_data   => tx_data,
+			tx_busy   => tx_busy
+		);
 		
 	
 		
@@ -335,8 +367,8 @@ begin
     branch_true  <= id_ex.valid and (id_ex.jal or id_ex.jalr or (id_ex.branch and branch_cond));
     target       <= alu_result(31 downto 1) & '0' when id_ex.jalr = '1' else alu_result; -- jalr lsb is always 0
     -- (Enable read or/and write for data memory)
-    dmem_en <= ex_mem.valid and (ex_mem.mem_read or ex_mem.mem_write);
-    dmem_we <= ex_mem.valid and ex_mem.mem_write;
+    dmem_en <= ex_mem.valid and (ex_mem.mem_read or ex_mem.mem_write) and not io_sel;   -- Disable BRAM for I/O to save power
+    dmem_we <= ex_mem.valid and ex_mem.mem_write and not io_sel;  						-- Dont write in data memory if selected addresses are for I/O;
 
 	-- Choose between ALU result or FP result
 	ex_result <= fp_res when id_ex.op_fp /= FP_NONE else alu_result;
@@ -375,9 +407,17 @@ begin
 	rg_file_en    <= (mem_wb.valid and mem_wb.reg_write and not mem_wb.rd_fp) or (fpu_wb and not fpu_rd_fp_q);
 	fp_rg_file_en <= (mem_wb.valid and mem_wb.reg_write and mem_wb.rd_fp)     or (fpu_wb and fpu_rd_fp_q);
 	
-    with mem_wb.mem_to_reg select rd_value <= mem_wb.alu_res when WB_ALU,
-                                              mem_wb.pc_plus_4 when WB_PC,
-                                              mem_out when WB_MEM;
+	-- Added data multiplexer for I/O distinction
+    load_data <= io_rdata when mem_wb.io_sel = '1' else mem_out;
+
+	with mem_wb.mem_to_reg select rd_value <= mem_wb.alu_res   when WB_ALU,
+                                          	  mem_wb.pc_plus_4 when WB_PC,
+                                          	  load_data        when WB_MEM;
+
+	
+	-- Memory mapped I/O: when do I write for I/O?
+	io_sel <= '1' when ex_mem.alu_res(31 downto 8) = x"FFFFFF" else '0';
+	io_we  <= ex_mem.valid and ex_mem.mem_write and io_sel;
     
 
     process(clk) begin
@@ -404,7 +444,8 @@ begin
                 -- Not relevant when valid = 0
                 if stall = '0' then
                     if_id.pc <= pc;
-                end if;
+                end if;	
+
 
                 -- ID to EX
 
@@ -417,30 +458,30 @@ begin
                     id_ex.valid <= if_id.valid;
                 end if;
 
-                id_ex.pc    <= if_id.pc;
-                id_ex.rs1_value <= rs1_sel_value;
-                id_ex.rs2_value <= rs2_sel_value;
-                id_ex.imm_value <= immediate;
-                id_ex.rs1 <= rs1;
-                id_ex.rs2 <= rs2;
-                id_ex.rd <= rd;
-                id_ex.op1_sel <= op1_sel;
-                id_ex.op2_sel <= op2_sel;
-                id_ex.op_alu <= op_alu;
-                id_ex.funct3 <= funct3;
-                id_ex.reg_write <= reg_write;
-                id_ex.mem_read <= mem_read;
-                id_ex.mem_write <= mem_write;
-                id_ex.mem_to_reg <= mem_to_reg;
-                id_ex.branch <= branch;
-                id_ex.jal <= jal;
-                id_ex.jalr <= jalr;
-				id_ex.rs1_fp <= rs1_fp;  
-				id_ex.rs2_fp <= rs2_fp;  
-				id_ex.rd_fp <= rd_fp;
-				id_ex.op_fp  <= op_fp;   
+                id_ex.pc    		<= if_id.pc;
+                id_ex.rs1_value 	<= rs1_sel_value;
+                id_ex.rs2_value 	<= rs2_sel_value;
+                id_ex.imm_value 	<= immediate;
+                id_ex.rs1 			<= rs1;
+                id_ex.rs2 			<= rs2;
+                id_ex.rd 			<= rd;
+                id_ex.op1_sel 		<= op1_sel;
+                id_ex.op2_sel 		<= op2_sel;
+                id_ex.op_alu 		<= op_alu;
+                id_ex.funct3 		<= funct3;
+                id_ex.reg_write 	<= reg_write;
+                id_ex.mem_read 		<= mem_read;
+                id_ex.mem_write 	<= mem_write;
+                id_ex.mem_to_reg 	<= mem_to_reg;
+                id_ex.branch 		<= branch;
+                id_ex.jal 			<= jal;
+                id_ex.jalr 			<= jalr;
+				id_ex.rs1_fp 		<= rs1_fp;  
+				id_ex.rs2_fp 		<= rs2_fp;  
+				id_ex.rd_fp 		<= rd_fp;
+				id_ex.op_fp  		<= op_fp;   
 				id_ex.fp_arithmetic <= fp_arithmetic;
-                id_ex.halt <= halt_is;
+                id_ex.halt 			<= halt_is;
                 
 
                 -- EX to MEM 
@@ -455,26 +496,27 @@ begin
 				end if;
 				
                 ex_mem.pc_plus_4 <= std_logic_vector(unsigned(id_ex.pc) + 4);
-                ex_mem.rd <= id_ex.rd;
-				ex_mem.rd_fp <= id_ex.rd_fp;
-                ex_mem.alu_res <= ex_result;
-                ex_mem.funct3 <= id_ex.funct3;
-                ex_mem.reg_write <= id_ex.reg_write;
-                ex_mem.mem_read <= id_ex.mem_read;
-                ex_mem.mem_write <= id_ex.mem_write;
+                ex_mem.rd 		  <= id_ex.rd;
+				ex_mem.rd_fp 	  <= id_ex.rd_fp;
+                ex_mem.alu_res 	  <= ex_result;
+                ex_mem.funct3 	  <= id_ex.funct3;
+                ex_mem.reg_write  <= id_ex.reg_write;
+                ex_mem.mem_read   <= id_ex.mem_read;
+                ex_mem.mem_write  <= id_ex.mem_write;
                 ex_mem.mem_to_reg <= id_ex.mem_to_reg;
-                ex_mem.rs2_value <= rs2_fwd;            -- for addi x11, ... followed by sw x11, ...
-                ex_mem.halt <= id_ex.halt;
+                ex_mem.rs2_value  <= rs2_fwd;            -- for addi x11, ... followed by sw x11, ...
+                ex_mem.halt 	  <= id_ex.halt;
 
                 -- MEM to WB
-                mem_wb.valid <= ex_mem.valid;
-                mem_wb.pc_plus_4 <= ex_mem.pc_plus_4;
-                mem_wb.rd <= ex_mem.rd;
-				mem_wb.rd_fp <= ex_mem.rd_fp;
-                mem_wb.alu_res <= ex_mem.alu_res;
-                mem_wb.reg_write <= ex_mem.reg_write;
+                mem_wb.valid 	  <= ex_mem.valid;
+                mem_wb.pc_plus_4  <= ex_mem.pc_plus_4;
+                mem_wb.rd 		  <= ex_mem.rd;
+				mem_wb.rd_fp 	  <= ex_mem.rd_fp;
+                mem_wb.alu_res 	  <= ex_mem.alu_res;
+                mem_wb.reg_write  <= ex_mem.reg_write;
                 mem_wb.mem_to_reg <= ex_mem.mem_to_reg;
-                mem_wb.halt <= ex_mem.halt;
+                mem_wb.halt   	  <= ex_mem.halt;
+				mem_wb.io_sel 	  <= io_sel;
             end if;
         end if;
     end process;

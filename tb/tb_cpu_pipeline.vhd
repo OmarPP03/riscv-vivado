@@ -21,6 +21,16 @@ architecture behavioural of tb_cpu_pipeline is
     signal dbg_finish   : std_logic;
     signal dbg_halt     : std_logic;
 
+    signal leds      : std_logic_vector(15 downto 0);
+    signal seg_value : std_logic_vector(31 downto 0);
+    signal sw        : std_logic_vector(15 downto 0) := x"00A5";
+    signal btn       : std_logic_vector(4 downto 0)  := "10011";
+    signal tx_start  : std_logic;
+    signal tx_data   : std_logic_vector(7 downto 0);
+    signal tx_busy   : std_logic := '0';
+    signal tx_count  : integer   := 0;
+    signal last_tx   : std_logic_vector(7 downto 0) := (others => '0');
+
     -- Register file array copy
     type reg_array is array (0 to 31) of std_logic_vector(31 downto 0);
     signal registers  : reg_array := (others => (others => '0'));
@@ -56,9 +66,14 @@ begin
 	
 	-- ooo_test.mem = set of instructions to check in-order issue and out-of-order completion pipeline
 
-    utt : entity work.cpu_pipeline(behavioural) generic map (MEM_FILE => "tb/ooo_test.mem") port map (clk => clk, reset => reset, dbg_pc => dbg_pc, 
+    -- io_test.mem = check write/read functionaly on I/O addresses 
+
+    utt : entity work.cpu_pipeline(behavioural) generic map (MEM_FILE => "tb/iaxpy.mem") port map (clk => clk, reset => reset, dbg_pc => dbg_pc, 
                                                     dbg_instr => dbg_instr, dbg_rd_we => dbg_rd_we, dbg_rd_addr => dbg_rd_addr,
-                                                    dbg_rd_value => dbg_rd_value, dbg_rd_fp => dbg_rd_fp, dbg_fpu_wb => dbg_fpu_wb, dbg_finish => dbg_finish, dbg_halt => dbg_halt);
+                                                    dbg_rd_value => dbg_rd_value, dbg_rd_fp => dbg_rd_fp, dbg_fpu_wb => dbg_fpu_wb, 
+                                                    dbg_finish => dbg_finish, dbg_halt => dbg_halt, 
+                                                    leds => leds, seg_value => seg_value, sw => sw, btn => btn,
+                                                    tx_start => tx_start, tx_data => tx_data, tx_busy => tx_busy);
 
     clk <= not clk after 5 ns when not done;
 
@@ -73,6 +88,11 @@ begin
 					report "x" & integer'image(to_integer(unsigned(dbg_rd_addr))) & " = " & to_hstring(dbg_rd_value);
                 end if;
 			end if;
+            if tx_start = '1' then
+                tx_count <= tx_count + 1;
+                last_tx  <= tx_data;
+                report "UART TX: " & to_hstring(tx_data) & " ('" & character'val(to_integer(unsigned(tx_data))) & "')";
+             end if;
         end if;
     end process;
 
@@ -279,6 +299,41 @@ begin
 		--assert fregisters(7) = x"40000000" report "f7 = " & to_hstring(fregisters(7)) & ", expected 40000000" severity error;
 		--assert fregisters(8) = x"40800000" report "f8 = " & to_hstring(fregisters(8)) & ", expected 40800000" severity error;
 		--assert fregisters(9) = x"3F000000" report "f9 = " & to_hstring(fregisters(9)) & ", expected 3F000000" severity error;
+
+        -- io_test.mem asserts (tb drives sw = x"00A5", btn = "10011", tx_busy = '0')
+        assert registers(1) = x"00000123" report "x1 = " & to_hstring(registers(1)) & ", expected 00000123" severity error;
+        assert registers(2) = x"DEADBEEF" report "x2 = " & to_hstring(registers(2)) & ", expected DEADBEEF" severity error;
+        assert registers(3) = x"00000123" report "x3 = " & to_hstring(registers(3)) & ", expected 00000123" severity error;
+        assert registers(4) = x"DEADBEEF" report "x4 = " & to_hstring(registers(4)) & ", expected DEADBEEF" severity error;
+        assert registers(5) = x"000000A5" report "x5 = " & to_hstring(registers(5)) & ", expected 000000A5" severity error;
+        assert registers(6) = x"00000013" report "x6 = " & to_hstring(registers(6)) & ", expected 00000013" severity error;
+        assert registers(7) = x"00000000" report "x7 = " & to_hstring(registers(7)) & ", expected 00000000" severity error;
+        assert registers(8) = x"00000000" report "x8 = " & to_hstring(registers(8)) & ", expected 00000000" severity error;
+        assert registers(9) = x"00000000" report "x9 = " & to_hstring(registers(9)) & ", expected 00000000" severity error;
+        assert registers(10) = x"0000014A" report "x10 = " & to_hstring(registers(10)) & ", expected 0000014A" severity error;
+        assert registers(11) = x"00000055" report "x11 = " & to_hstring(registers(11)) & ", expected 00000055" severity error;
+        assert registers(12) = x"00000077" report "x12 = " & to_hstring(registers(12)) & ", expected 00000077" severity error;
+        assert registers(13) = x"00003F00" report "x13 = " & to_hstring(registers(13)) & ", expected 00003F00" severity error;
+        assert registers(14) = x"00000077" report "x14 = " & to_hstring(registers(14)) & ", expected 00000077" severity error;
+        assert registers(17) = x"00000004" report "x17 = " & to_hstring(registers(17)) & ", expected 00000004" severity error;
+        assert registers(18) = x"0000004B" report "x18 = " & to_hstring(registers(18)) & ", expected 0000004B" severity error;
+        assert registers(19) = x"00000000" report "x19 = " & to_hstring(registers(19)) & ", expected 00000000" severity error;
+        assert registers(20) = x"00000001" report "x20 = " & to_hstring(registers(20)) & ", expected 00000001" severity error;
+        assert registers(21) = x"00000002" report "x21 = " & to_hstring(registers(21)) & ", expected 00000002" severity error;
+        assert registers(22) = x"00000003" report "x22 = " & to_hstring(registers(22)) & ", expected 00000003" severity error;
+        assert registers(23) = x"00000000" report "x23 = " & to_hstring(registers(23)) & ", expected 00000000" severity error;
+        assert registers(24) = x"00000000" report "x24 = " & to_hstring(registers(24)) & ", expected 00000000" severity error;
+        assert registers(25) = x"00000000" report "x25 = " & to_hstring(registers(25)) & ", expected 00000000" severity error;
+        assert registers(26) = x"00000000" report "x26 = " & to_hstring(registers(26)) & ", expected 00000000" severity error;
+        assert registers(27) = x"00000000" report "x27 = " & to_hstring(registers(27)) & ", expected 00000000" severity error;
+        assert registers(28) = x"00000000" report "x28 = " & to_hstring(registers(28)) & ", expected 00000000" severity error;
+        assert registers(29) = x"00000000" report "x29 = " & to_hstring(registers(29)) & ", expected 00000000" severity error;
+        assert registers(30) = x"00000000" report "x30 = " & to_hstring(registers(30)) & ", expected 00000000" severity error;
+        assert registers(31) = x"00000000" report "x31 = " & to_hstring(registers(31)) & ", expected 00000000" severity error;
+        assert leds = x"0055" report "leds = " & to_hstring(leds) & ", expected 0055" severity error;
+        assert seg_value = x"DEADBEEF" report "seg_value = " & to_hstring(seg_value) & ", expected DEADBEEF" severity error;
+        assert tx_count = 2 report "tx_count = " & integer'image(tx_count) & ", expected 2" severity error;
+        assert last_tx = x"4B" report "last_tx = " & to_hstring(last_tx) & ", expected 4B" severity error;
 
         report "tb_cpu: tests finished.";
         report "tb_cpu: " & integer'image(retired) & " instructions in " & integer'image(clk_cycles) & " cycles, CPI = " & real'image(real(clk_cycles) / real(retired));

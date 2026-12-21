@@ -130,6 +130,9 @@ package rv_pkg is
         reg_write  : std_logic;
         mem_to_reg : wb_sel;
 
+        -- Select I/O operation 
+        io_sel : std_logic;
+
         halt : std_logic;
         
     end record;

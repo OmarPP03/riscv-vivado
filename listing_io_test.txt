@@ -1,0 +1,62 @@
+000  12300093        addi   x1, x0, 291            x1 = 0x123
+004  DEADC137        lui    x2, 912092             x2 = 0xDEADC000
+008  EEF10113        addi   x2, x2, -273           x2 = 0xDEADBEEF
+00C  07700613        addi   x12, x0, 119           x12 = 0x77
+010  000046B7        lui    x13, 4                 x13 = 0x4000
+014  F0068693        addi   x13, x13, -256         x13 = 0x3F00 (dmem word that 0xFFFFFF00 aliases to)
+018  00C6A023        sw     x12, x13, 0            dmem[0x3F00] = 0x77
+01C  F0102023        sw     x1, x0, -256           LEDS = 0x123   (must NOT overwrite dmem[0x3F00])
+020  F0202223        sw     x2, x0, -252           SEG7 = DEADBEEF
+024  F0002183        lw     x3, x0, -256           x3 = LEDS readback = 0x123
+028  F0402203        lw     x4, x0, -252           x4 = SEG7 readback = DEADBEEF
+02C  F0802283        lw     x5, x0, -248           x5 = SWITCHES = 0x00A5 (tb)
+030  00528533        add    x10, x5, x5            load-use on an I/O load: x10 = 0x14A
+034  F0C02303        lw     x6, x0, -244           x6 = BUTTONS = 0x13 (tb)
+038  F1402383        lw     x7, x0, -236           x7 = UART_STATUS = 0 (tb ties tx_busy = 0)
+03C  F1002403        lw     x8, x0, -240           x8 = UART_TX read = 0
+040  F1C02483        lw     x9, x0, -228           x9 = reserved 0x1C = 0
+044  0006A703        lw     x14, x13, 0            x14 = dmem[0x3F00] = 0x77 (proves dmem untouched)
+048  05500593        addi   x11, x0, 85            x11 = 0x55
+04C  F0B02023        sw     x11, x0, -256          LEDS = 0x55 (store data forwarded from MEM)
+050  00000663        beq    x0, x0, skip           taken branch: next 2 instructions are flushed
+054  F0202023        sw     x2, x0, -256           SQUASHED: would set LEDS = BEEF
+058  F0202823        sw     x2, x0, -240           SQUASHED: would send a UART byte
+05C  F1802783  skip: lw     x15, x0, -232          x15 = CYCLES (t0)
+060  00100A13        addi   x20, x0, 1             
+064  00200A93        addi   x21, x0, 2             
+068  00300B13        addi   x22, x0, 3             
+06C  F1802803        lw     x16, x0, -232          x16 = CYCLES (t1)
+070  40F808B3        sub    x17, x16, x15          x17 = t1 - t0 = 4
+074  04F00913        addi   x18, x0, 79            x18 = 'O'
+078  F1402983  w1:   lw     x19, x0, -236          poll UART_STATUS
+07C  0019F993        andi   x19, x19, 1            
+080  FE099CE3        bne    x19, x0, w1            spin while busy (not taken in sim)
+084  F1202823        sw     x18, x0, -240          UART_TX = 'O'
+088  04B00913        addi   x18, x0, 75            x18 = 'K'
+08C  F1402983  w2:   lw     x19, x0, -236          poll UART_STATUS
+090  0019F993        andi   x19, x19, 1            
+094  FE099CE3        bne    x19, x0, w2            spin while busy (not taken in sim)
+098  F1202823        sw     x18, x0, -240          UART_TX = 'K'
+09C  0000006F        halt                          jal x0, 0
+
+retired 38 (incl. halt), expected cycles 52
+EX cycle of each executed instruction: addi@0 lui@1 addi@2 addi@3 lui@4 addi@5 sw@6 sw@7 sw@8 lw@9 lw@10 lw@11 add@14 lw@15 lw@16 lw@17 lw@18 lw@19 addi@20 sw@21 beq@22 lw@25 addi@26 addi@27 addi@28 lw@29 sub@32 addi@33 lw@34 andi@37 bne@38 sw@39 addi@40 lw@41 andi@44 bne@45 sw@46 halt@47
+final LEDS = 0055, SEG7 = DEADBEEF, UART bytes = 4F 4B ('OK')
+x1  = 00000123
+x2  = DEADBEEF
+x3  = 00000123
+x4  = DEADBEEF
+x5  = 000000A5
+x6  = 00000013
+x10 = 0000014A
+x11 = 00000055
+x12 = 00000077
+x13 = 00003F00
+x14 = 00000077
+x15 = 00000019
+x16 = 0000001D
+x17 = 00000004
+x18 = 0000004B
+x20 = 00000001
+x21 = 00000002
+x22 = 00000003
