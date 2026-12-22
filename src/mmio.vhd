@@ -21,6 +21,16 @@ entity mmio is
 
 end entity mmio;
 
+
+-- Starting address is xFFFFFF00, every address holds 32 bits (4 bytes)
+-- xFFFFFF00 are LEDS
+-- xFFFFFF04 are SEG7
+-- xFFFFFF08 are SWITCHES
+-- xFFFFFF0C are BUTTONS
+-- xFFFFFF10 is UART_TX
+-- xFFFFFF14 is UART_STATUS
+-- xFFFFFF18 is CYCLES
+
 architecture behavioural of mmio is
 
     signal cycles   : unsigned(31 downto 0)         := (others => '0');  -- show real hardware clk cycles
